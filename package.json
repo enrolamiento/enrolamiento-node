@@ -37,6 +37,7 @@
   },
   "files": [
     "dist",
+    "assets",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
@@ -47,6 +48,7 @@
   "scripts": {
     "contract:pull": "node scripts/pull-contract.mjs",
     "generate": "node scripts/generate.mjs",
+    "respaldo:armar": "node scripts/armar-respaldo-de-ejemplo.mjs",
     "build": "tsc -p .",
     "prepack": "npm run build",
     "test": "vitest run --exclude 'test/smoke/**' --exclude test/package.test.ts --exclude test/readme.test.ts",
@@ -59,6 +61,7 @@
     "@arethetypeswrong/cli": "0.18.5",
     "@stoplight/prism-cli": "5.14.2",
     "@types/node": "22.20.5",
+    "fflate": "0.8.3",
     "openapi-typescript": "7.13.0",
     "publint": "0.3.25",
     "typescript": "5.9.3",
