@@ -1,8 +1,10 @@
 // El CLI por su función `ejecutar`, con un receptor de webhooks real en un puerto local y un `fetch` falso
 // para la API. No abre procesos: el binario empaquetado se prueba en package.test.ts.
 
+import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { unzipSync } from 'fflate';
 import { afterEach, describe, expect, test } from 'vitest';
 import { ejecutar, type Entorno } from '../src/cli/main.js';
 import { CASOS, fechaDeAviso, type ResultadoDeCaso } from '../src/cli/webhooks-probar.js';
@@ -74,11 +76,12 @@ describe('enrolamiento', () => {
     expect(await correr(['--version'])).toEqual({ salida: 0, stdout: `${VERSION} (contrato ${VERSION_DEL_CONTRATO})`, stderr: '' });
   });
 
-  test('sin argumentos y con --help imprime la ayuda, que nombra los dos comandos', async () => {
+  test('sin argumentos y con --help imprime la ayuda, que nombra los tres comandos', async () => {
     for (const argumentos of [[], ['--help'], ['-h']]) {
       const corrida = await correr(argumentos);
       expect(corrida.salida).toBe(0);
       expect(corrida.stdout).toContain('enrolamiento webhooks probar');
+      expect(corrida.stdout).toContain('enrolamiento webhooks enviar');
       expect(corrida.stdout).toContain('enrolamiento doctor');
     }
   });
@@ -87,6 +90,10 @@ describe('enrolamiento', () => {
     const probar = await correr(['webhooks', 'probar', '--help']);
     expect(probar).toMatchObject({ salida: 0, stderr: '' });
     expect(probar.stdout).toContain('Ejemplo:');
+    const enviar = await correr(['webhooks', 'enviar', '--help'], { fetch: () => Promise.reject(new Error('no debe enviar nada')) });
+    expect(enviar).toMatchObject({ salida: 0, stderr: '' });
+    expect(enviar.stdout).toContain('enrolamiento webhooks enviar');
+    expect(enviar.stdout).toContain('Ejemplo:');
     const doctor = await correr(['doctor', '-h'], { fetch: () => Promise.reject(new Error('no debe llamar a la API')) });
     expect(doctor).toMatchObject({ salida: 0, stderr: '' });
     expect(doctor.stdout).toContain('enrolamiento doctor');
@@ -100,6 +107,9 @@ describe('enrolamiento', () => {
       ['webhooks', 'probar', '--no-existe'],
       ['webhooks', 'probar', '--url'],
       ['webhooks', 'probar', '--json=si'],
+      ['webhooks', 'enviar', 'respaldo.finalizado', '--url', 'http://127.0.0.1:1', '--no-existe'],
+      ['webhooks', 'enviar', 'respaldo.finalizado', '--url'],
+      ['webhooks', 'enviar', 'respaldo.finalizado', 'sobra', '--url', 'http://127.0.0.1:1'],
       ['doctor', '--url'],
       ['doctor', 'sobra'],
     ]) {
@@ -129,6 +139,10 @@ describe('lo escrito en la consola no se repite: puede ser un secreto pegado por
     [['webhooks', 'probar', '--url', `http://127.0.0.1:1/?clave=${PRIVADO}`]],
     [['webhooks', 'probar', '--url', `https://${PRIVADO}.example/`]],
     [['webhooks', 'probar', '--url', PRIVADO]],
+    [['webhooks', 'enviar', PRIVADO, '--url', 'http://127.0.0.1:1']],
+    [['webhooks', 'enviar', '--secreto', PRIVADO]],
+    [['webhooks', 'enviar', 'respaldo.finalizado', '--url', 'http://127.0.0.1:1', '--esperar', PRIVADO]],
+    [['webhooks', 'enviar', 'respaldo.finalizado', '--url', `https://${PRIVADO}.example/`]],
   ])('%j', async (argumentos) => {
     const corrida = await correr(argumentos, conSecreto);
     expect(corrida.salida).not.toBe(0);
@@ -396,6 +410,203 @@ describe('webhooks probar', () => {
   test('fechaDeAviso escribe la hora con el desfase -03:00, sin fracción', () => {
     expect(fechaDeAviso(Date.parse('2026-11-14T18:04:05.678Z'))).toBe('2026-11-14T15:04:05-03:00');
     expect(Date.parse(fechaDeAviso(1_800_000_000_000))).toBe(1_800_000_000_000);
+  });
+});
+
+describe('webhooks enviar', () => {
+  const RUT = '11111111-1';
+  const ZIP = readFileSync(new URL('../assets/respaldo-de-ejemplo.zip', import.meta.url));
+  const DIA_MS = 86_400_000;
+  const BASIC = { Authorization: `Basic ${Buffer.from('usuario:apikey').toString('base64')}` };
+  const EVENTOS = ['certificacion.finalizada', 'respaldo.finalizado'] as const;
+
+  interface Descarga {
+    status: number;
+    archivo: Buffer;
+    firmada: string;
+  }
+
+  /** Lo que haría el ERP: pide la URL firmada con `Authorization: Basic` y baja el archivo sin él (o con él, si se pide). */
+  async function bajar(url: string, conAuthorizationAlArchivo: boolean): Promise<Descarga> {
+    const pedido = await fetch(`${url}?formato=json`, { headers: BASIC });
+    const { url: firmada } = (await pedido.json()) as { url: string };
+    const archivo = await fetch(firmada, conAuthorizationAlArchivo ? { headers: BASIC } : {});
+    return { status: archivo.status, archivo: Buffer.from(await archivo.arrayBuffer()), firmada };
+  }
+
+  /** Un receptor que verifica el aviso, responde 204 y después descarga el respaldo, como un ERP real. */
+  async function erp(conAuthorizationAlArchivo = false) {
+    let descarga: Promise<Descarga> | undefined;
+    const r = await receptor((recibido) => {
+      const status = verifica(recibido);
+      if (status === 204) {
+        descarga = bajar(JSON.parse(recibido.cuerpo).respaldo.url, conAuthorizationAlArchivo);
+        descarga.catch(() => undefined);
+      }
+      return status;
+    });
+    return { ...r, descarga: () => descarga! };
+  }
+
+  async function sigueAbierto(url: string): Promise<boolean> {
+    try {
+      await fetch(`${url}?formato=json`, { headers: BASIC });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  test('las cantidades del aviso calzan con el respaldo de ejemplo del paquete', () => {
+    const nombres = Object.keys(unzipSync(ZIP));
+    const xml = (carpeta: string) => nombres.filter((n) => n.startsWith(`mipyme-backup-${RUT}/${carpeta}/`) && n.endsWith('.xml')).length;
+    expect([xml('emitidos'), xml('recibidos')]).toEqual([20, 10]);
+    expect(nombres.some((n) => n.endsWith('faltantes.json'))).toBe(false);
+  });
+
+  test.each(EVENTOS)('%s: un receptor que verifica y descarga bien sale con 0', async (evento) => {
+    const { url, recibidos, descarga } = await erp();
+    const ahora = Date.now();
+    const corrida = await correr(['webhooks', 'enviar', evento, '--url', url], { ...conSecreto, ahora: () => ahora });
+
+    expect(corrida).toMatchObject({ salida: 0, stderr: '' });
+    expect(recibidos).toHaveLength(1);
+    const { cuerpo, cabeceras } = recibidos[0]!;
+    expect(webhooks.verificar(cuerpo, cabeceras, { secreto: SECRETO }).evento).toBe(evento);
+    expect(cabeceras['x-enrolamiento-evento']).toBe(evento);
+    const aviso = JSON.parse(cuerpo);
+    expect(cuerpo).toBe(JSON.stringify(aviso));
+    expect(Object.keys(aviso)).toEqual(
+      evento === 'certificacion.finalizada' ? ['evento', 'id', 'fecha', 'rut', 'resolucion', 'respaldo'] : ['evento', 'id', 'fecha', 'rut', 'respaldo'],
+    );
+    expect(aviso).toMatchObject({ evento, id: cabeceras['x-enrolamiento-entrega'], rut: RUT });
+    if (evento === 'certificacion.finalizada') {
+      expect(aviso.resolucion).toEqual({ numero: expect.any(Number), fecha: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+    }
+    expect(Object.keys(aviso.respaldo)).toEqual(['estado', 'codigo', 'url', 'documentos', 'completo_hasta', 'bytes', 'catalogo', 'disponible_hasta']);
+    expect(aviso.respaldo).toEqual({
+      estado: 'listo',
+      codigo: null,
+      url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/v1\/respaldos\/[0-9a-f]{32}\/descargar$/),
+      documentos: { emitidos: 20, recibidos: 10, faltantes: 0 },
+      completo_hasta: fechaDeAviso(ahora).slice(0, 10),
+      bytes: ZIP.byteLength,
+      catalogo: 'normalizado',
+      disponible_hasta: fechaDeAviso(ahora + 90 * DIA_MS).slice(0, 10),
+    });
+
+    // El receptor bajó el archivo entero, sin Authorization, desde la URL firmada.
+    const { status, archivo, firmada } = await descarga();
+    expect(status).toBe(200);
+    expect(archivo.equals(ZIP)).toBe(true);
+
+    // Una línea por paso, sin el secreto ni la URL firmada.
+    expect(corrida.stdout).toContain(`Aviso ${evento} enviado a ${url}/: respondió 204`);
+    expect(corrida.stdout).toContain('pidió la URL firmada');
+    expect(corrida.stdout).toContain('descargó el respaldo');
+    expect(corrida.stdout + corrida.stderr).not.toContain(SECRETO);
+    expect(corrida.stdout + corrida.stderr).not.toContain(firmada);
+    expect(corrida.stdout + corrida.stderr).not.toContain(new URL(firmada).pathname);
+
+    // Al terminar, el servidor de la descarga quedó cerrado.
+    expect(await sigueAbierto(aviso.respaldo.url)).toBe(false);
+  });
+
+  test('un receptor que responde 500 sale con 1 y no se espera la descarga', async () => {
+    const { url, recibidos } = await receptor(() => 500);
+    const corrida = await correr(['webhooks', 'enviar', 'certificacion.finalizada', '--url', url], conSecreto);
+    expect(corrida.salida).toBe(1);
+    expect(recibidos).toHaveLength(1);
+    expect(corrida.stdout + corrida.stderr).toContain('500');
+    expect(await sigueAbierto(JSON.parse(recibidos[0]!.cuerpo).respaldo.url)).toBe(false);
+  });
+
+  test('un receptor que responde 200 y no descarga sale con 1 al vencer --esperar, con el puerto cerrado', async () => {
+    const { url, recibidos } = await receptor(() => 200);
+    const inicio = Date.now();
+    const corrida = await correr(['webhooks', 'enviar', 'respaldo.finalizado', '--url', url, '--esperar', '1'], conSecreto);
+    expect(corrida.salida).toBe(1);
+    expect(Date.now() - inicio).toBeGreaterThanOrEqual(900);
+    expect(corrida.stdout + corrida.stderr).toContain('no descargó el respaldo en 1 s');
+    expect(await sigueAbierto(JSON.parse(recibidos[0]!.cuerpo).respaldo.url)).toBe(false);
+  });
+
+  test('un receptor que baja el archivo con Authorization sale con 1, y la salida lo explica', async () => {
+    const { url, descarga } = await erp(true);
+    const corrida = await correr(['webhooks', 'enviar', 'respaldo.finalizado', '--url', url, '--esperar', '1'], conSecreto);
+    expect(corrida.salida).toBe(1);
+    expect((await descarga()).status).toBe(400);
+    expect(corrida.stdout + corrida.stderr).toMatch(/URL firmada .*sin el header Authorization/);
+    expect(corrida.stdout + corrida.stderr).not.toContain(BASIC.Authorization.slice(6));
+  });
+
+  test('sin el secreto en el entorno sale con 2 y no envía nada', async () => {
+    const { url, recibidos } = await receptor(() => 204);
+    const corrida = await correr(['webhooks', 'enviar', 'respaldo.finalizado', '--url', url]);
+    expect(corrida.salida).toBe(2);
+    expect(corrida.stderr).toContain('ENROLAMIENTO_WEBHOOK_SECRETO');
+    expect(recibidos).toEqual([]);
+  });
+
+  test('un evento desconocido, sin evento o sin --url sale con 2 y no envía nada', async () => {
+    const { url, recibidos } = await receptor(() => 204);
+    for (const argumentos of [
+      ['prueba', '--url', url],
+      ['--url', url],
+      ['respaldo.finalizado'],
+    ]) {
+      const corrida = await correr(['webhooks', 'enviar', ...argumentos], conSecreto);
+      expect({ argumentos, salida: corrida.salida }).toEqual({ argumentos, salida: 2 });
+    }
+    expect((await correr(['webhooks', 'enviar', 'prueba', '--url', url], conSecreto)).stderr).toContain('certificacion.finalizada');
+    expect((await correr(['webhooks', 'enviar', 'respaldo.finalizado'], conSecreto)).stderr).toContain('--url');
+    expect(recibidos).toEqual([]);
+  });
+
+  test('el secreto no se acepta como opción', async () => {
+    for (const argumentos of [['--secreto', 'x'], ['--secreto=x']]) {
+      const corrida = await correr(['webhooks', 'enviar', 'respaldo.finalizado', ...argumentos], conSecreto);
+      expect(corrida.salida).toBe(2);
+      expect(corrida.stderr).toContain('ENROLAMIENTO_WEBHOOK_SECRETO');
+    }
+  });
+
+  test('--esperar que no es un entero positivo sale con 2, sin colgarse ni enviar nada', async () => {
+    const { url, recibidos } = await receptor(() => 204);
+    for (const esperar of [['--esperar', '0'], ['--esperar', '-1'], ['--esperar=-1'], ['--esperar', 'abc'], ['--esperar', '1.5'], ['--esperar', '']]) {
+      const corrida = await correr(['webhooks', 'enviar', 'respaldo.finalizado', '--url', url, ...esperar], conSecreto);
+      expect({ esperar, salida: corrida.salida }).toEqual({ esperar, salida: 2 });
+      expect(corrida.stderr).not.toBe('');
+    }
+    expect((await correr(['webhooks', 'enviar', 'respaldo.finalizado', '--url', url, '--esperar', 'abc'], conSecreto)).stderr).toContain('--esperar');
+    expect(recibidos).toEqual([]);
+  });
+
+  test('una dirección que no es de esta máquina exige --permitir-remoto, como en webhooks probar', async () => {
+    const llamadas: string[] = [];
+    const fetchFalso = ((url: URL) => {
+      llamadas.push(url.href);
+      return Promise.resolve(new Response(null, { status: 500 }));
+    }) as unknown as typeof fetch;
+    const corrida = await correr(['webhooks', 'enviar', 'respaldo.finalizado', '--url', 'https://receptor.example/webhooks'], { ...conSecreto, fetch: fetchFalso });
+    expect(corrida.salida).toBe(2);
+    expect(corrida.stderr).toContain('--permitir-remoto');
+    expect(llamadas).toEqual([]);
+
+    const permitido = await correr(['webhooks', 'enviar', 'respaldo.finalizado', '--url', 'https://receptor.example/webhooks', '--permitir-remoto'], {
+      ...conSecreto,
+      fetch: fetchFalso,
+    });
+    expect(permitido.salida).toBe(1);
+    expect(llamadas).toEqual(['https://receptor.example/webhooks']);
+  });
+
+  test('sin receptor escuchando sale con 1 y lo dice', async () => {
+    const { url } = await receptor(() => 204);
+    await new Promise((listo) => servidores.splice(0)[0]!.close(listo));
+    const corrida = await correr(['webhooks', 'enviar', 'certificacion.finalizada', '--url', url], conSecreto);
+    expect(corrida.salida).toBe(1);
+    expect(corrida.stderr).toContain(`No se pudo conectar con ${url}/`);
   });
 });
 

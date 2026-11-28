@@ -1,6 +1,7 @@
 import { VERSION_DEL_CONTRATO } from '../generated/operations.js';
 import { VERSION } from '../version.js';
 import { AYUDA_DE_DOCTOR, doctor } from './doctor.js';
+import { AYUDA_DE_WEBHOOKS_ENVIAR, webhooksEnviar } from './webhooks-enviar.js';
 import { AYUDA_DE_WEBHOOKS_PROBAR, webhooksProbar } from './webhooks-probar.js';
 
 /** Lo que un comando toma del proceso. Las pruebas lo reemplazan. */
@@ -28,8 +29,9 @@ export class ErrorDeUso extends Error {}
 const AYUDA = `enrolamiento ${VERSION}: herramientas del SDK de Enrolamiento (experimental).
 
 Uso:
-  enrolamiento webhooks probar [--url <dirección>]   Prueba su receptor de webhooks con avisos firmados
-  enrolamiento doctor                                Comprueba Node, las credenciales y el reloj
+  enrolamiento webhooks probar [--url <dirección>]           Prueba su receptor de webhooks con avisos firmados
+  enrolamiento webhooks enviar <evento> --url <dirección>    Envía un aviso con un respaldo de ejemplo para descargar
+  enrolamiento doctor                                        Comprueba Node, las credenciales y el reloj
   enrolamiento --version
   enrolamiento <comando> --help
 
@@ -71,6 +73,11 @@ export async function ejecutar(argumentos: string[], parcial: Partial<Entorno> =
       const resto = argumentos.slice(2);
       if (pideAyuda(resto)) return ayuda(entorno, AYUDA_DE_WEBHOOKS_PROBAR);
       return await webhooksProbar(resto, entorno);
+    }
+    if (primero === 'webhooks' && segundo === 'enviar') {
+      const resto = argumentos.slice(2);
+      if (pideAyuda(resto)) return ayuda(entorno, AYUDA_DE_WEBHOOKS_ENVIAR);
+      return await webhooksEnviar(resto, entorno);
     }
     if (primero === 'doctor') {
       const resto = argumentos.slice(1);

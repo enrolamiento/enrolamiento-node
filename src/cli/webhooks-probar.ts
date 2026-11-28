@@ -139,11 +139,11 @@ function esDeEstaMaquina(host: string): boolean {
 }
 
 /** La dirección para mostrar: sin query ni fragmento, que pueden llevar un token del receptor. */
-function paraMostrar(url: URL): string {
+export function paraMostrar(url: URL): string {
   return `${url.origin}${url.pathname}`;
 }
 
-function leerDestino(texto: string, permitirRemoto: boolean): URL {
+export function leerDestino(texto: string, permitirRemoto: boolean): URL {
   let url: URL;
   try {
     url = new URL(texto);
@@ -161,7 +161,7 @@ function leerDestino(texto: string, permitirRemoto: boolean): URL {
   return url;
 }
 
-interface Envio {
+export interface Envio {
   cuerpo: string;
   cabeceras: Record<string, string>;
 }
@@ -184,13 +184,13 @@ function armarEnvio(elCaso: Caso, id: string, secreto: string, ocurrio: number, 
 }
 
 /** Lo que pasó con un envío. Sin `status`, `sinRespuesta` dice por qué: venció la espera o se cortó la conexión. */
-interface Respuesta {
+export interface Respuesta {
   status: number | null;
   ms: number;
   sinRespuesta?: 'espera' | 'conexion';
 }
 
-async function enviar(url: URL, envio: Envio, entorno: Entorno): Promise<Respuesta> {
+export async function enviar(url: URL, envio: Envio, entorno: Entorno): Promise<Respuesta> {
   const inicio = entorno.ahora();
   try {
     const respuesta = await entorno.fetch(url, {
