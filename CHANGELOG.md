@@ -10,12 +10,15 @@ Todos los cambios relevantes de este paquete se anotan aquí. El formato sigue
 
 - `enrolamiento webhooks enviar <certificacion.finalizada | respaldo.finalizado> --url <dirección>`: manda a su
   receptor un aviso firmado como los firma Enrolamiento, con el respaldo MiPyme en `listo`, y deja ese respaldo
-  para descargar desde un servidor en `127.0.0.1` que imita la descarga de la API: la URL del respaldo exige
-  `Authorization: Basic` (no valida las credenciales, solo las exige) y entrega una URL firmada, que rechaza con
-  400 un pedido con `Authorization`. Espera la descarga hasta `--esperar` segundos (120 por omisión, 3600 como
-  máximo), escribe una línea por paso y sale con 0 si el receptor respondió un 2xx y descargó el respaldo, con 1
-  si no, y con 2 si falta configuración. Una dirección que no es de su máquina exige `--permitir-remoto`. El
-  secreto se lee solo de `ENROLAMIENTO_WEBHOOK_SECRETO`: `--secreto` se rechaza, como en `webhooks probar`.
+  para descargar desde `127.0.0.1`, en dos puertos que imitan la descarga de la API: la URL del respaldo exige
+  `Authorization: Basic` (no valida las credenciales, solo las exige) y entrega una URL firmada en el otro puerto,
+  otro origen como el almacenamiento real, que rechaza con 400 un pedido con `Authorization`. Espera la descarga
+  hasta `--esperar` segundos (120 por omisión, 3600 como máximo), o hasta que el receptor pida el archivo con
+  `Authorization`; escribe una línea por paso, también si el receptor no respondió un 2xx, y sale con 0 si el
+  receptor respondió un 2xx y descargó el respaldo, con 1 si no, y con 2 si falta configuración o una opción está
+  mal escrita. Una dirección que no es de su máquina exige `--permitir-remoto`, y la descarga sigue en
+  `127.0.0.1` de su máquina: el receptor tiene que alcanzarla. El secreto se lee solo de
+  `ENROLAMIENTO_WEBHOOK_SECRETO`: `--secreto` se rechaza, como en `webhooks probar`.
 - Un respaldo de ejemplo, incluido en el paquete (`assets/respaldo-de-ejemplo.zip`), que es el que entrega
   `webhooks enviar`: «Ferretería El Faro SpA» (`11111111-1`, un RUT sintético), con 20 ventas y 10 compras en los
   tipos 33, 34 y 61, su XML y su PDF, en el formato del respaldo real. Los documentos son de ejemplo, sin firma

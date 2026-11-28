@@ -426,21 +426,31 @@ describe('webhooks enviar', () => {
     firmada: string;
   }
 
-  /** Lo que haría el ERP: pide la URL firmada con `Authorization: Basic` y baja el archivo sin él (o con él, si se pide). */
-  async function bajar(url: string, conAuthorizationAlArchivo: boolean): Promise<Descarga> {
+  /**
+   * Cómo baja el archivo el ERP: `json` pide la URL firmada con `Authorization: Basic` y baja el archivo sin él;
+   * `json-con-authorization` lo baja con él (mal); `302` deja que `fetch` siga la redirección con `Authorization:
+   * Basic`, como un cliente por omisión.
+   */
+  type Forma = 'json' | 'json-con-authorization' | '302';
+
+  async function bajar(url: string, forma: Forma): Promise<Descarga> {
+    if (forma === '302') {
+      const archivo = await fetch(url, { headers: BASIC });
+      return { status: archivo.status, archivo: Buffer.from(await archivo.arrayBuffer()), firmada: archivo.url };
+    }
     const pedido = await fetch(`${url}?formato=json`, { headers: BASIC });
     const { url: firmada } = (await pedido.json()) as { url: string };
-    const archivo = await fetch(firmada, conAuthorizationAlArchivo ? { headers: BASIC } : {});
+    const archivo = await fetch(firmada, forma === 'json-con-authorization' ? { headers: BASIC } : {});
     return { status: archivo.status, archivo: Buffer.from(await archivo.arrayBuffer()), firmada };
   }
 
   /** Un receptor que verifica el aviso, responde 204 y después descarga el respaldo, como un ERP real. */
-  async function erp(conAuthorizationAlArchivo = false) {
+  async function erp(forma: Forma = 'json') {
     let descarga: Promise<Descarga> | undefined;
     const r = await receptor((recibido) => {
       const status = verifica(recibido);
       if (status === 204) {
-        descarga = bajar(JSON.parse(recibido.cuerpo).respaldo.url, conAuthorizationAlArchivo);
+        descarga = bajar(JSON.parse(recibido.cuerpo).respaldo.url, forma);
         descarga.catch(() => undefined);
       }
       return status;
@@ -531,13 +541,40 @@ describe('webhooks enviar', () => {
     expect(await sigueAbierto(JSON.parse(recibidos[0]!.cuerpo).respaldo.url)).toBe(false);
   });
 
-  test('un receptor que baja el archivo con Authorization sale con 1, y la salida lo explica', async () => {
-    const { url, descarga } = await erp(true);
-    const corrida = await correr(['webhooks', 'enviar', 'respaldo.finalizado', '--url', url, '--esperar', '1'], conSecreto);
+  test('un receptor que sigue el 302 con fetch y Authorization: Basic descarga y sale con 0, como en producción', async () => {
+    const { url, descarga } = await erp('302');
+    const corrida = await correr(['webhooks', 'enviar', 'respaldo.finalizado', '--url', url, '--esperar', '5'], conSecreto);
+    expect(corrida).toMatchObject({ salida: 0, stderr: '' });
+    const { status, archivo, firmada } = await descarga();
+    expect(status).toBe(200);
+    expect(archivo.equals(ZIP)).toBe(true);
+    expect(corrida.stdout + corrida.stderr).not.toContain(firmada);
+  });
+
+  test('un receptor que baja el archivo con Authorization sale con 1 sin esperar a --esperar, y la salida lo explica', async () => {
+    const { url, descarga } = await erp('json-con-authorization');
+    const inicio = Date.now();
+    const corrida = await correr(['webhooks', 'enviar', 'respaldo.finalizado', '--url', url, '--esperar', '60'], conSecreto);
     expect(corrida.salida).toBe(1);
+    expect(Date.now() - inicio).toBeLessThan(10_000);
     expect((await descarga()).status).toBe(400);
+    expect(corrida.stdout).toContain('pidió el archivo con el header Authorization');
     expect(corrida.stdout + corrida.stderr).toMatch(/URL firmada .*sin el header Authorization/);
+    expect(corrida.stdout + corrida.stderr).not.toContain('en 60 s');
     expect(corrida.stdout + corrida.stderr).not.toContain(BASIC.Authorization.slice(6));
+  });
+
+  test('un receptor que descarga y después responde 500 sale con 1 y escribe los pasos que dio', async () => {
+    const { url } = await receptor(async ({ cuerpo }) => {
+      await bajar(JSON.parse(cuerpo).respaldo.url, 'json');
+      return 500;
+    });
+    const corrida = await correr(['webhooks', 'enviar', 'respaldo.finalizado', '--url', url], conSecreto);
+    expect(corrida.salida).toBe(1);
+    expect(corrida.stdout).toContain('respondió 500');
+    expect(corrida.stdout).toContain('pidió la URL firmada');
+    expect(corrida.stdout).toContain(`descargó el respaldo: ${ZIP.byteLength} bytes`);
+    expect(corrida.stderr).toContain('Se esperaba un 2xx');
   });
 
   test('sin el secreto en el entorno sale con 2 y no envía nada', async () => {

@@ -9,16 +9,17 @@ import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { VERSION } from '../version.js';
 import { webhooks } from '../webhooks.js';
-import { abrirDescargaLocal } from './descarga-local.js';
+import { abrirDescargaLocal, type DescargaLocal } from './descarga-local.js';
 import { ErrorDeUso, SALIDA, type Entorno } from './main.js';
 import { enviar, fechaDeAviso, leerDestino, paraMostrar, type Envio } from './webhooks-probar.js';
 
 export const AYUDA_DE_WEBHOOKS_ENVIAR = `enrolamiento webhooks enviar: manda a su receptor un aviso con un respaldo para descargar, en su máquina.
 
 Envía un aviso firmado como los firma Enrolamiento, con el respaldo MiPyme en «listo», y deja el respaldo de
-ejemplo del paquete (empresa 11111111-1, 20 ventas y 10 compras) para descargar desde un servidor en
-127.0.0.1, que imita la descarga de la API: la URL del respaldo exige Authorization: Basic (no valida las
-credenciales, solo las exige) y entrega una URL firmada, que se baja sin Authorization.
+ejemplo del paquete (empresa 11111111-1, 20 ventas y 10 compras) para descargar desde 127.0.0.1, en dos
+puertos que imitan la descarga de la API: la URL del respaldo exige Authorization: Basic (no valida las
+credenciales, solo las exige) y entrega una URL firmada en el otro puerto (en producción, el almacenamiento
+es otro host), que se baja sin Authorization.
 
 Uso:
   ENROLAMIENTO_WEBHOOK_SECRETO=<secreto> enrolamiento webhooks enviar <evento> --url <dirección> [opciones]
@@ -30,12 +31,14 @@ Eventos:
 Opciones:
   --url <dirección>     Dónde escucha su receptor
   --esperar <segundos>  Cuánto se espera la descarga, de 1 a 3600. Por omisión, 120
-  --permitir-remoto     Permite una dirección que no sea de esta máquina
+  --permitir-remoto     Permite una dirección que no sea de esta máquina. La descarga sigue en 127.0.0.1
+                        de esta máquina: su receptor tiene que alcanzarla, por ejemplo con un túnel al
+                        localhost de esta máquina
 
 El secreto se lee solo de ENROLAMIENTO_WEBHOOK_SECRETO, el mismo valor con el que corre su receptor.
 
 Sale con 0 si su receptor respondió un 2xx y descargó el respaldo a tiempo, con 1 si no, y con 2 si falta
-configuración.
+configuración o una opción está mal escrita.
 
 Ejemplo:
   ENROLAMIENTO_WEBHOOK_SECRETO=secreto-de-prueba npx enrolamiento webhooks enviar certificacion.finalizada --url http://localhost:3000/webhooks`;
@@ -115,16 +118,32 @@ function armarAviso(evento: Evento, urlDelRespaldo: string, bytes: number, secre
   };
 }
 
-/** Espera la descarga hasta `segundos`. `true` si llegó. */
-async function esperarDescarga(descargado: Promise<void>, segundos: number): Promise<boolean> {
+type FinDeLaEspera = 'descargado' | 'fallida' | 'vencida';
+
+/**
+ * Espera la descarga hasta `segundos`. Corta antes si el receptor pidió el archivo con `Authorization`: ese
+ * mismo código no lo va a descargar, y esperar no cambia nada.
+ */
+async function esperarDescarga(descarga: DescargaLocal, segundos: number): Promise<FinDeLaEspera> {
   let reloj: ReturnType<typeof setTimeout> | undefined;
-  const vencio = new Promise<false>((listo) => {
-    reloj = setTimeout(() => listo(false), segundos * 1000);
+  const vencio = new Promise<'vencida'>((listo) => {
+    reloj = setTimeout(() => listo('vencida'), segundos * 1000);
   });
   try {
-    return await Promise.race([descargado.then(() => true as const), vencio]);
+    return await Promise.race([
+      descarga.descargado.then(() => 'descargado' as const),
+      descarga.fallida.then(() => 'fallida' as const),
+      vencio,
+    ]);
   } finally {
     clearTimeout(reloj);
+  }
+}
+
+/** Una línea por cada paso que dio el receptor, con nombres fijos: nunca la URL firmada ni `Authorization`. */
+function escribirPasos(pasos: readonly string[], bytes: number, entorno: Entorno): void {
+  for (const paso of pasos) {
+    entorno.salida(paso === 'archivo-entregado' ? `${PASOS[paso]}: ${bytes} bytes.` : (PASOS[paso] ?? paso));
   }
 }
 
@@ -168,6 +187,8 @@ export async function webhooksEnviar(argumentos: string[], entorno: Entorno): Pr
     }
     entorno.salida(`Aviso ${evento} enviado a ${paraMostrar(url)}: respondió ${respuesta.status} en ${respuesta.ms} ms.`);
     if (respuesta.status < 200 || respuesta.status >= 300) {
+      // Puede haber descargado antes de responder: se ve dónde llegó.
+      escribirPasos(descarga.pasos, zip.byteLength, entorno);
       entorno.error(
         respuesta.status >= 300 && respuesta.status < 400
           ? 'Su receptor redirige: las redirecciones no se siguen y cuentan como falla. No se espera la descarga.'
@@ -177,17 +198,19 @@ export async function webhooksEnviar(argumentos: string[], entorno: Entorno): Pr
     }
 
     entorno.salida(`Esperando que su receptor descargue el respaldo, hasta ${espera} s.`);
-    const descargo = await esperarDescarga(descarga.descargado, espera);
+    const fin = await esperarDescarga(descarga, espera);
     const pasos = [...descarga.pasos];
-    for (const paso of pasos) {
-      entorno.salida(paso === 'archivo-entregado' ? `${PASOS[paso]}: ${zip.byteLength} bytes.` : (PASOS[paso] ?? paso));
-    }
-    if (descargo) {
+    escribirPasos(pasos, zip.byteLength, entorno);
+    if (fin === 'descargado') {
       entorno.salida('Listo: su receptor aceptó el aviso y descargó el respaldo.');
       return SALIDA.bien;
     }
 
-    entorno.error(`Su receptor no descargó el respaldo en ${espera} s.`);
+    entorno.error(
+      fin === 'fallida'
+        ? 'Su receptor no descargó el respaldo.'
+        : `Su receptor no descargó el respaldo en ${espera} s.`,
+    );
     if (pasos.includes('archivo-con-authorization')) {
       entorno.error(
         'La URL firmada se pide sin el header Authorization: lleva su propia firma, y el almacenamiento rechaza con 400 un pedido que trae las dos.',

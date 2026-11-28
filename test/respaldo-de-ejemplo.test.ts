@@ -12,8 +12,8 @@ const RAZON_SOCIAL = 'Ferretería El Faro SpA';
 const RAIZ = `mipyme-backup-${RUT}/`;
 const JSON_RAIZ = ['ventas.json', 'compras.json', 'clientes.json', 'proveedores.json', 'productos.json'];
 
-// Copia de developers/contrato/ruts-sinteticos.txt (repositorio certsii): los únicos RUT que el respaldo
-// de ejemplo puede nombrar, para no usar el de alguien real.
+// Copia de la lista de RUT sintéticos del contrato de Enrolamiento: los únicos RUT que el respaldo de ejemplo
+// puede nombrar, para no usar el de alguien real.
 const RUTS_SINTETICOS = [
   '11111111-1',
   '22222222-2',

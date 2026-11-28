@@ -1,6 +1,7 @@
 // El servidor local que imita la descarga de un respaldo, contra el servidor real en un puerto libre.
 
 import { request } from 'node:http';
+import { connect } from 'node:net';
 import { afterEach, describe, expect, test } from 'vitest';
 import { abrirDescargaLocal, type DescargaLocal } from '../src/cli/descarga-local.js';
 
@@ -76,7 +77,9 @@ describe('abrirDescargaLocal', () => {
     const cuerpo = JSON.parse(respuesta.cuerpo.toString('utf8')) as { url: string; vence: string };
     expect(Object.keys(cuerpo)).toEqual(['url', 'vence']);
     const firmada = new URL(cuerpo.url);
-    expect(firmada.origin).toBe(new URL(descarga.url).origin);
+    // Otro origen, como el almacenamiento real: un cliente que sigue redirecciones no le lleva Authorization.
+    expect(firmada.hostname).toBe('127.0.0.1');
+    expect(firmada.origin).not.toBe(new URL(descarga.url).origin);
     expect(firmada.pathname).not.toBe(new URL(descarga.url).pathname);
     const vence = Date.parse(cuerpo.vence);
     expect(vence - antes).toBeGreaterThanOrEqual(14 * 60_000);
@@ -104,7 +107,8 @@ describe('abrirDescargaLocal', () => {
     expect(respuesta.status).toBe(302);
     const ubicacion = respuesta.cabeceras.location;
     expect(typeof ubicacion).toBe('string');
-    expect(new URL(ubicacion as string).origin).toBe(new URL(descarga.url).origin);
+    expect(new URL(ubicacion as string).hostname).toBe('127.0.0.1');
+    expect(new URL(ubicacion as string).origin).not.toBe(new URL(descarga.url).origin);
     expect(descarga.pasos).toEqual(['url-pedida']);
 
     const archivo = await pedir(ubicacion as string);
@@ -138,10 +142,13 @@ describe('abrirDescargaLocal', () => {
     const firmada = new URL(await urlFirmada(descarga));
     const origen = new URL(descarga.url).origin;
     const otroId = descarga.url.replace(/[0-9a-f]{32}/, '0'.repeat(32));
-    const otroToken = `${origen}${firmada.pathname.slice(0, -4)}abcd`;
+    const otroToken = `${firmada.origin}${firmada.pathname.slice(0, -4)}abcd`;
+    const firmadaEnLaApi = `${origen}${firmada.pathname}`;
+    const apiEnElAlmacenamiento = `${firmada.origin}${new URL(descarga.url).pathname}?formato=json`;
+    const sinAuthorization = [otroToken, `${firmada.href}x`, firmadaEnLaApi];
 
-    for (const url of [`${origen}/`, `${origen}/v1/respaldos`, `${otroId}?formato=json`, otroToken, `${firmada.href}x`]) {
-      const respuesta = await pedir(url, url === otroToken || url.endsWith('x') ? {} : { Authorization: CREDENCIALES });
+    for (const url of [`${origen}/`, `${origen}/v1/respaldos`, `${otroId}?formato=json`, ...sinAuthorization, apiEnElAlmacenamiento]) {
+      const respuesta = await pedir(url, sinAuthorization.includes(url) ? {} : { Authorization: CREDENCIALES });
       expect(respuesta.status, url).toBe(404);
     }
     expect(descarga.pasos).toEqual(['url-pedida']);
@@ -164,9 +171,42 @@ describe('abrirDescargaLocal', () => {
     }
   });
 
-  test('cerrar deja de escuchar', async () => {
+  test('la URL firmada con Authorization resuelve fallida; la descarga buena no', async () => {
+    const mala = await abrir();
+    expect(await sigueEsperando(mala.fallida)).toBe(true);
+    await pedir(await urlFirmada(mala), { Authorization: CREDENCIALES });
+    await expect(mala.fallida).resolves.toBeUndefined();
+
+    const buena = await abrir();
+    await pedir(await urlFirmada(buena));
+    await buena.descargado;
+    expect(await sigueEsperando(buena.fallida)).toBe(true);
+  });
+
+  test('un pedido con una dirección que no se puede leer responde 400 y el servidor sigue', async () => {
+    const descarga = await abrir();
+    const firmada = new URL(await urlFirmada(descarga));
+    for (const origen of [new URL(descarga.url), firmada]) {
+      const primeraLinea = await new Promise<string>((resolver, rechazar) => {
+        const socket = connect(Number(origen.port), '127.0.0.1', () => {
+          socket.write('GET http://[ HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n');
+        });
+        let texto = '';
+        socket.on('data', (trozo: Buffer) => (texto += trozo.toString('latin1')));
+        socket.on('end', () => resolver(texto.split('\r\n')[0] ?? ''));
+        socket.on('error', rechazar);
+      });
+      expect(primeraLinea, origen.origin).toMatch(/^HTTP\/1\.1 400 /);
+    }
+    expect((await pedir(`${descarga.url}?formato=json`, { Authorization: CREDENCIALES })).status).toBe(200);
+    expect((await pedir(firmada.href)).status).toBe(200);
+  });
+
+  test('cerrar deja de escuchar, en los dos puertos', async () => {
     const descarga = await abrirDescargaLocal(ZIP, RUT);
+    const firmada = await urlFirmada(descarga);
     await descarga.cerrar();
     await expect(pedir(`${descarga.url}?formato=json`, { Authorization: CREDENCIALES })).rejects.toThrow();
+    await expect(pedir(firmada)).rejects.toThrow();
   });
 });
