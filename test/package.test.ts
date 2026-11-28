@@ -9,6 +9,9 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 
 const PAQUETE = JSON.parse(readFileSync('package.json', 'utf8'));
 const SUELTOS = ['CHANGELOG.md', 'LICENSE', 'README.md', 'package.json'];
+/** Lo único de `assets/` que se publica: el respaldo que sirve `webhooks enviar`. El script que lo arma
+ * (`scripts/armar-respaldo-de-ejemplo.mjs`) no viaja: el código que escribe el .zip y los PDF queda en el repositorio. */
+const ASSETS = ['assets/respaldo-de-ejemplo.zip'];
 
 let temporal = '';
 let archivos: string[] = [];
@@ -36,10 +39,10 @@ afterAll(() => {
   if (temporal) rmSync(temporal, { recursive: true, force: true });
 });
 
-test('el paquete trae solo dist/**, README.md, CHANGELOG.md, LICENSE y package.json', () => {
-  const fuera = archivos.filter((ruta) => !ruta.startsWith('dist/') && !SUELTOS.includes(ruta));
+test('el paquete trae solo dist/**, el respaldo de ejemplo, README.md, CHANGELOG.md, LICENSE y package.json', () => {
+  const fuera = archivos.filter((ruta) => !ruta.startsWith('dist/') && !SUELTOS.includes(ruta) && !ASSETS.includes(ruta));
   expect(fuera).toEqual([]);
-  for (const ruta of [...SUELTOS, 'dist/index.js', 'dist/index.d.ts']) expect(archivos).toContain(ruta);
+  for (const ruta of [...SUELTOS, ...ASSETS, 'dist/index.js', 'dist/index.d.ts']) expect(archivos).toContain(ruta);
   for (const carpeta of ['src/', 'test/', 'contract/', 'scripts/']) {
     expect(archivos.filter((ruta) => ruta.startsWith(carpeta))).toEqual([]);
   }
@@ -145,6 +148,12 @@ test('un proyecto que instala el .tgz lo carga con import y con require()', () =
   expect(spawnSync(binario, ['no-existe'], { cwd: proyecto, encoding: 'utf8' }).status).toBe(2);
   const casos = spawnSync(binario, ['webhooks', 'probar', '--listar', '--json'], { cwd: proyecto, encoding: 'utf8' });
   expect(JSON.parse(casos.stdout).length).toBeGreaterThan(10);
+
+  // `webhooks enviar` busca el respaldo en `../../assets/` desde dist/cli/: en el paquete instalado tiene que estar
+  // ahí, con los mismos bytes que el del repositorio.
+  const instalado = join(proyecto, 'node_modules', 'enrolamiento');
+  expect(readFileSync(join(instalado, 'dist', 'cli', 'webhooks-enviar.js'), 'utf8')).toContain("'../../assets/respaldo-de-ejemplo.zip'");
+  expect(readFileSync(join(instalado, 'assets', 'respaldo-de-ejemplo.zip')).equals(readFileSync('assets/respaldo-de-ejemplo.zip'))).toBe(true);
 
   for (const archivo of ['esm.mjs', 'por-omision.mjs', 'cjs.cjs', 'con-nombre.cjs']) {
     const corrida = spawnSync(process.execPath, [archivo], { cwd: proyecto, encoding: 'utf8' });

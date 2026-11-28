@@ -309,7 +309,7 @@ createServer((req, res) => {
 
 ## Línea de comandos
 
-El paquete trae el comando `enrolamiento`, con dos herramientas para integrar. Es **experimental**: sus opciones y
+El paquete trae el comando `enrolamiento`, con tres herramientas para integrar. Es **experimental**: sus opciones y
 su salida pueden cambiar en una versión menor. Ningún comando escribe en la API ni guarda credenciales.
 
 ### Probar su receptor de webhooks
@@ -349,6 +349,47 @@ Avisos que debe rechazar:
 - El caso `repetida` envía dos veces la misma entrega, como en un reintento: el mismo cuerpo y el mismo `id`, con
   otra fecha y otra firma. Desde afuera no se ve si su receptor la procesó una o dos
   veces: revíselo en su registro.
+
+### Probar la descarga del respaldo
+
+`webhooks probar` comprueba que su receptor acepte y rechace los avisos correctos; `webhooks enviar` sigue un aviso
+hasta el final. Manda a su receptor un aviso firmado como los firma Enrolamiento, con el respaldo MiPyme en
+`listo`, y deja el respaldo de ejemplo del paquete para descargar desde un servidor en `127.0.0.1`, en un puerto
+libre, que imita la descarga de la API. Así ve, en su máquina, el camino completo: el aviso, el pedido de la URL y
+la descarga del `.zip`.
+
+```sh
+node --env-file=.env node_modules/enrolamiento/dist/cli.js webhooks enviar certificacion.finalizada --url http://localhost:3000/webhooks
+```
+
+```text
+Aviso certificacion.finalizada enviado a http://localhost:3000/webhooks: respondió 204 en 12 ms.
+Esperando que su receptor descargue el respaldo, hasta 120 s.
+Su receptor pidió la URL firmada, con Authorization: Basic.
+Su receptor descargó el respaldo: 221994 bytes.
+Listo: su receptor aceptó el aviso y descargó el respaldo.
+```
+
+- El evento es `certificacion.finalizada`, el aviso de siempre, que trae la resolución y el respaldo, o
+  `respaldo.finalizado`, el respaldo que llega tarde, en su propio aviso. Los dos traen el mismo bloque `respaldo`.
+- El respaldo de ejemplo es de «Ferretería El Faro SpA» (`11111111-1`, un RUT sintético), con 20 ventas y 10
+  compras en los tipos 33, 34 y 61, su XML y su PDF, en el formato del respaldo real. Los documentos son de
+  ejemplo, sin firma ni validez tributaria.
+- Su receptor descarga como lo haría en producción: pide `respaldo.url` con `Authorization: Basic` (el servidor no
+  valida las credenciales, solo las exige: sin el header responde 401) y con `?formato=json` recibe
+  `{ url, vence }`; sin `formato`, un `302` a la URL firmada.
+  La URL firmada se baja **sin** `Authorization`: como el almacenamiento real, el servidor rechaza con 400 un
+  pedido que la trae.
+- `--esperar <segundos>` es cuánto se espera la descarga, de 1 a 3600; por omisión, 120.
+- Sale con 0 si su receptor respondió un 2xx y descargó el respaldo a tiempo, con 1 si no, y con 2 si falta
+  configuración o una opción está mal escrita. Escribe una línea por cada paso que su receptor alcanzó a dar, para
+  ver dónde se quedó.
+- Una dirección que no es `localhost`, `127.x.x.x` ni `[::1]` exige `--permitir-remoto`, como en `webhooks probar`.
+
+**Por qué el secreto no va en una opción.** El secreto se lee solo de `ENROLAMIENTO_WEBHOOK_SECRETO`, con el mismo
+valor con el que corre su receptor; para probar puede ser cualquier texto. `--secreto` se rechaza: lo que se
+escribe en la línea de comandos queda en el historial de la consola, en la lista de procesos de la máquina y en el
+registro de su integración continua. `node --env-file=.env` lo toma del mismo `.env` que usa su receptor.
 
 ### Comprobar la configuración
 
@@ -487,6 +528,7 @@ npm run test:package      # el paquete empaquetado y los bloques de código de e
 npm run check:package     # publint --strict y attw --profile esm-only
 npm run contract:pull     # baja el contrato publicado a contract/openapi.json
 npm run generate          # regenera src/generated y los ejemplos del humo desde el contrato
+npm run respaldo:armar    # rearma assets/respaldo-de-ejemplo.zip, el respaldo que entrega `webhooks enviar`
 ```
 
 `src/generated/**` y `contract/openapi.json` no se editan a mano: salen de `npm run contract:pull` y
@@ -510,6 +552,10 @@ flujos programados de un repositorio público sin actividad durante 60 días: si
 3. El flujo `Release` vuelve a correr todas las pruebas y deja la versión **en espera** en npm, con
    `npm stage publish`. No usa ningún token: se autentica con la publicación de confianza de npm (OIDC),
    configurada en npmjs.com para este repositorio y para el archivo `release.yml`. Renombrar ese archivo la rompe.
-4. Un mantenedor la aprueba con su segundo factor en npmjs.com, en la página del paquete, pestaña
+4. Si cambió `assets/respaldo-de-ejemplo.zip`, valídelo con la herramienta interna de validación de respaldos
+   antes de aprobar la versión, con el bloque `respaldo` del aviso como lo esperado: tiene que pasar todas las
+   reglas, con solo el aviso de que los XML no traen firma. Es un paso manual, a propósito: esa herramienta no es
+   parte de este repositorio, y las pruebas de aquí cubren solo una parte de sus reglas.
+5. Un mantenedor la aprueba con su segundo factor en npmjs.com, en la página del paquete, pestaña
    **Staged Packages**. Hasta entonces la versión no existe para quien instala. La publicación de confianza no
    tiene permiso para `npm publish` directo: el flujo solo no puede poner una versión frente a los usuarios.

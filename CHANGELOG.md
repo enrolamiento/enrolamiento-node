@@ -4,6 +4,25 @@ Todos los cambios relevantes de este paquete se anotan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones siguen
 [Versionado Semántico](https://semver.org/lang/es/).
 
+## 0.3.0 - 2026-11-28
+
+### Agregado
+
+- `enrolamiento webhooks enviar <certificacion.finalizada | respaldo.finalizado> --url <dirección>`: manda a su
+  receptor un aviso firmado como los firma Enrolamiento, con el respaldo MiPyme en `listo`, y deja ese respaldo
+  para descargar desde un servidor en `127.0.0.1` que imita la descarga de la API: la URL del respaldo exige
+  `Authorization: Basic` (no valida las credenciales, solo las exige) y entrega una URL firmada, que rechaza con
+  400 un pedido con `Authorization`. Espera la descarga hasta `--esperar` segundos (120 por omisión, 3600 como
+  máximo), escribe una línea por paso y sale con 0 si el receptor respondió un 2xx y descargó el respaldo, con 1
+  si no, y con 2 si falta configuración. Una dirección que no es de su máquina exige `--permitir-remoto`. El
+  secreto se lee solo de `ENROLAMIENTO_WEBHOOK_SECRETO`: `--secreto` se rechaza, como en `webhooks probar`.
+- Un respaldo de ejemplo, incluido en el paquete (`assets/respaldo-de-ejemplo.zip`), que es el que entrega
+  `webhooks enviar`: «Ferretería El Faro SpA» (`11111111-1`, un RUT sintético), con 20 ventas y 10 compras en los
+  tipos 33, 34 y 61, su XML y su PDF, en el formato del respaldo real. Los documentos son de ejemplo, sin firma
+  ni validez tributaria, y las contrapartes llevan solo RUT sintéticos.
+
+El paquete sigue sin dependencias de ejecución, y ningún comando escribe en la API ni guarda credenciales.
+
 ## 0.2.0 - 2026-11-23
 
 ### Agregado
