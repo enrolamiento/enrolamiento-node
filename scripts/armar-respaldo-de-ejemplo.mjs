@@ -3,7 +3,13 @@
 // compras.json, clientes.json, proveedores.json y productos.json (schema_version "1.0"), y el XML y el PDF
 // de cada documento en emitidos/ y recibidos/.
 //
-// Uso: npm run respaldo:armar   (escribe assets/respaldo-de-ejemplo.zip)
+// Con --todos arma, además, el mismo respaldo con cada RUT de RUTS_DE_EMPRESA en lugar de 11111111-1, en
+// assets/respaldos-de-ejemplo/mipyme-backup-<RUT>.zip: el de una sesión de prueba con ese RUT. La empresa
+// cambia de RUT en todo (la carpeta, los nombres de emitidos/, los JSON, los XML y los PDF) y la contraparte
+// que tenía ese RUT deja de estar: sus documentos pasan a otra del mismo lado.
+//
+// Uso: npm run respaldo:armar             (escribe assets/respaldo-de-ejemplo.zip)
+//      npm run respaldo:armar -- --todos  (escribe un .zip por RUT en assets/respaldos-de-ejemplo/)
 //
 // Todo es inventado: los RUT salen de la lista sintética del contrato, los correos usan el dominio
 // reservado .example, los XML no llevan firma ni timbre (digest_verificado va en false) y cada PDF dice
@@ -16,6 +22,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { zipSync } from 'fflate';
 
 const DESTINO = fileURLToPath(new URL('../assets/respaldo-de-ejemplo.zip', import.meta.url));
+const CARPETA_POR_RUT = fileURLToPath(new URL('../assets/respaldos-de-ejemplo/', import.meta.url));
 
 // --- Los datos ------------------------------------------------------------------------------------------
 
@@ -313,6 +320,14 @@ const RUTS_SINTETICOS = new Set([
   '11111111-1', '22222222-2', '33333333-3', '44444444-4', '55555555-5',
   '66666666-6', '77777777-7', '88888888-8', '99999999-9', '12345678-5',
 ]);
+/**
+ * Los RUT que la empresa del respaldo puede tener: los de la lista sintética que la API acepta en una sesión
+ * de prueba (22222222-2 y 33333333-3 quedan reservados). El primero es el del respaldo de siempre.
+ */
+export const RUTS_DE_EMPRESA = Object.freeze([
+  '11111111-1', '44444444-4', '55555555-5', '66666666-6',
+  '77777777-7', '88888888-8', '99999999-9', '12345678-5',
+]);
 
 // --- El modelo de cada documento (PRD §8.1) --------------------------------------------------------------
 
@@ -425,10 +440,10 @@ function producto(codigo) {
   return encontrado;
 }
 
-/** @returns {Documento[]} */
-function ventas() {
+/** @param {Parte} empresa @param {Contrapartes} clientes @returns {Documento[]} */
+function ventas(empresa, clientes) {
   return VENTAS.map((venta) => {
-    const cliente = CLIENTES[venta.cliente];
+    const cliente = clientes.de(venta.cliente);
     if (!cliente) throw new Error(`cliente desconocido: ${venta.cliente}`);
     const detalle = venta.lineas.map(([codigo, nombre, cantidad, precio], i) => {
       const item = producto(codigo);
@@ -447,14 +462,14 @@ function ventas() {
         codigo_producto: codigo,
       };
     });
-    return documento({ ...venta, sentido: 'emitidos', emisor: EMPRESA, receptor: cliente, detalle });
+    return documento({ ...venta, sentido: 'emitidos', emisor: empresa, receptor: cliente, detalle });
   });
 }
 
-/** @returns {Documento[]} */
-function compras() {
+/** @param {Parte} empresa @param {Contrapartes} proveedores @returns {Documento[]} */
+function compras(empresa, proveedores) {
   return COMPRAS.map((compra) => {
-    const proveedor = PROVEEDORES[compra.proveedor];
+    const proveedor = proveedores.de(compra.proveedor);
     if (!proveedor) throw new Error(`proveedor desconocido: ${compra.proveedor}`);
     const detalle = compra.lineas.map(([nombre, cantidad, precio, unidad], i) => ({
       linea: i + 1,
@@ -469,8 +484,24 @@ function compras() {
       exento: compra.tipo === 34,
       monto: cantidad * precio,
     }));
-    return documento({ ...compra, sentido: 'recibidos', emisor: proveedor, receptor: EMPRESA, detalle });
+    return documento({ ...compra, sentido: 'recibidos', emisor: proveedor, receptor: empresa, detalle });
   });
+}
+
+/**
+ * @typedef {{ partes: Record<string, Parte>, de: (rut: string) => Parte | undefined }} Contrapartes
+ */
+
+/**
+ * Las contrapartes de un lado sin la que tiene el RUT de la empresa, que no puede venderse ni comprarse a sí
+ * misma: sus documentos pasan a la primera de las otras. Los RUT sintéticos son diez y los diez ya están en
+ * uso, así que no hay uno libre que darle. Con 11111111-1 no hay ninguna que quitar.
+ * @param {Record<string, Parte>} partes @param {string} rutEmpresa @returns {Contrapartes}
+ */
+function sinLaEmpresa(partes, rutEmpresa) {
+  const restantes = Object.fromEntries(Object.entries(partes).filter(([rut]) => rut !== rutEmpresa));
+  const suplente = Object.keys(restantes)[0] ?? '';
+  return { partes: restantes, de: (rut) => restantes[rut === rutEmpresa ? suplente : rut] };
 }
 
 /**
@@ -744,42 +775,59 @@ function pdfDe(doc) {
 
 // --- El .zip ---------------------------------------------------------------------------------------------
 
-/** @param {unknown} items */
-function jsonDe(items) {
+/** @param {Parte} empresa @param {unknown} items */
+function jsonDe(empresa, items) {
   const datos = {
     schema_version: '1.0',
     generado_en: GENERADO_EN,
-    empresa: { rut: EMPRESA.rut, razon_social: EMPRESA.razon_social },
+    empresa: { rut: empresa.rut, razon_social: empresa.razon_social },
     items,
   };
   return new TextEncoder().encode(JSON.stringify(datos, null, 2) + '\n');
 }
 
-/** Falla si algún RUT de los datos no está en la lista sintética. @param {Documento[]} documentos */
+/**
+ * Falla si algún RUT de los datos no está en la lista sintética, si un documento es de la empresa consigo
+ * misma o si dos documentos tienen el mismo id (en el .zip, el segundo pisaría al primero).
+ * @param {Documento[]} documentos
+ */
 function revisarRuts(documentos) {
+  const ids = new Set();
   for (const doc of documentos) {
     for (const rut of [doc.emisor.rut, doc.receptor.rut]) {
       if (!RUTS_SINTETICOS.has(rut)) throw new Error(`RUT fuera de la lista sintética: ${rut}`);
     }
+    if (doc.emisor.rut === doc.receptor.rut) throw new Error(`documento de ${doc.emisor.rut} consigo mismo: ${doc.id}`);
+    if (ids.has(doc.id)) throw new Error(`id repetido: ${doc.id}`);
+    ids.add(doc.id);
   }
 }
 
 /**
- * Arma el .zip completo en memoria, siempre con los mismos bytes.
+ * Arma el .zip completo en memoria, siempre con los mismos bytes. Sin `rut`, el de 11111111-1, el de
+ * siempre; con uno de RUTS_DE_EMPRESA, el mismo respaldo con la empresa en ese RUT. Otro RUT tira.
+ * @param {{ rut?: string }} [opciones]
  * @returns {Uint8Array}
  */
-export function armar() {
-  const emitidos = ventas();
-  const recibidos = compras();
+export function armar(opciones = {}) {
+  const rut = opciones.rut ?? EMPRESA.rut;
+  if (!RUTS_DE_EMPRESA.includes(rut)) {
+    throw new Error(`RUT de empresa fuera de la lista sintética que acepta la API: ${JSON.stringify(rut)}`);
+  }
+  const empresa = { ...EMPRESA, rut };
+  const clientes = sinLaEmpresa(CLIENTES, rut);
+  const proveedores = sinLaEmpresa(PROVEEDORES, rut);
+  const emitidos = ventas(empresa, clientes);
+  const recibidos = compras(empresa, proveedores);
   revisarRuts([...emitidos, ...recibidos]);
-  const raiz = `mipyme-backup-${EMPRESA.rut}/`;
+  const raiz = `mipyme-backup-${empresa.rut}/`;
   /** @type {Record<string, Uint8Array>} */
   const entradas = {
-    [`${raiz}ventas.json`]: jsonDe(emitidos),
-    [`${raiz}compras.json`]: jsonDe(recibidos),
-    [`${raiz}clientes.json`]: jsonDe(contrapartes(emitidos, 'receptor', CLIENTES)),
-    [`${raiz}proveedores.json`]: jsonDe(contrapartes(recibidos, 'emisor', PROVEEDORES)),
-    [`${raiz}productos.json`]: jsonDe(catalogo(emitidos)),
+    [`${raiz}ventas.json`]: jsonDe(empresa, emitidos),
+    [`${raiz}compras.json`]: jsonDe(empresa, recibidos),
+    [`${raiz}clientes.json`]: jsonDe(empresa, contrapartes(emitidos, 'receptor', clientes.partes)),
+    [`${raiz}proveedores.json`]: jsonDe(empresa, contrapartes(recibidos, 'emisor', proveedores.partes)),
+    [`${raiz}productos.json`]: jsonDe(empresa, catalogo(emitidos)),
   };
   for (const doc of [...emitidos, ...recibidos].sort((a, b) => a.archivos.xml.localeCompare(b.archivos.xml))) {
     entradas[raiz + doc.archivos.xml] = new TextEncoder().encode(xmlDe(doc));
@@ -788,9 +836,21 @@ export function armar() {
   return zipSync(entradas, { level: 0, mtime: FECHA_ZIP });
 }
 
+/** @param {string} destino @param {Uint8Array} bytes */
+function escribir(destino, bytes) {
+  mkdirSync(dirname(destino), { recursive: true });
+  writeFileSync(destino, bytes);
+  console.log(`${destino}: ${bytes.length} bytes`);
+}
+
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const bytes = armar();
-  mkdirSync(dirname(DESTINO), { recursive: true });
-  writeFileSync(DESTINO, bytes);
-  console.log(`${DESTINO}: ${bytes.length} bytes`);
+  const argumentos = process.argv.slice(2);
+  if (argumentos.length > 1 || (argumentos.length === 1 && argumentos[0] !== '--todos')) {
+    console.error('Uso: npm run respaldo:armar [-- --todos]');
+    process.exit(2);
+  }
+  escribir(DESTINO, armar());
+  if (argumentos[0] === '--todos') {
+    for (const rut of RUTS_DE_EMPRESA) escribir(`${CARPETA_POR_RUT}mipyme-backup-${rut}.zip`, armar({ rut }));
+  }
 }
