@@ -25,10 +25,12 @@ Generada de la versión **1.19.0** del contrato OpenAPI de la API de Enrolamient
 
 - `enrolamiento webhooks enviar` marca su aviso con `"prueba": true` como segunda clave, igual que los avisos de
   prueba de Enrolamiento. La firma la cubre.
-- `certificados.validar` recibe `ambiente` (contrato 1.17.0), y el SDK lo exige como en las demás operaciones que
-  lo reciben: sin `ambiente` en la llamada ni en el cliente lanza `ErrorDeConfiguracion` sin enviar el pedido.
-  Sin él, la API validaría contra producción; para validar como antes, mande `ambiente: Ambiente.Homologacion`.
-  `actualizar: true` solo se acepta con homologación.
+- **Cambio incompatible: `certificados.validar` recibe `ambiente`** (contrato 1.17.0), y el SDK lo exige como en
+  las demás operaciones que lo reciben: sin `ambiente` en la llamada ni en el cliente lanza `ErrorDeConfiguracion`
+  sin enviar el pedido. Con la 0.3.0, `validar` validaba siempre contra certificación; ahora el SDK le pasa el
+  `ambiente` del cliente, así que un cliente creado con `ambiente: Ambiente.Produccion` valida contra producción, y
+  ahí `actualizar: true` responde `DATOS_INVALIDOS`. Para validar como antes, mande
+  `ambiente: Ambiente.Homologacion` en la llamada.
 - `portabilidad.sesiones` de una cuenta que no puede crear la sesión que pide responde 403 con uno de los dos
   códigos nuevos, ya no 404 sin cuerpo. El 404 sin cuerpo queda solo para el widget apagado en el servidor.
 
