@@ -487,9 +487,11 @@ describe('webhooks enviar', () => {
     const aviso = JSON.parse(cuerpo);
     expect(cuerpo).toBe(JSON.stringify(aviso));
     expect(Object.keys(aviso)).toEqual(
-      evento === 'certificacion.finalizada' ? ['evento', 'id', 'fecha', 'rut', 'resolucion', 'respaldo'] : ['evento', 'id', 'fecha', 'rut', 'respaldo'],
+      evento === 'certificacion.finalizada'
+        ? ['evento', 'prueba', 'id', 'fecha', 'rut', 'resolucion', 'respaldo']
+        : ['evento', 'prueba', 'id', 'fecha', 'rut', 'respaldo'],
     );
-    expect(aviso).toMatchObject({ evento, id: cabeceras['x-enrolamiento-entrega'], rut: RUT });
+    expect(aviso).toMatchObject({ evento, prueba: true, id: cabeceras['x-enrolamiento-entrega'], rut: RUT });
     if (evento === 'certificacion.finalizada') {
       expect(aviso.resolucion).toEqual({ numero: expect.any(Number), fecha: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
     }
@@ -520,6 +522,20 @@ describe('webhooks enviar', () => {
 
     // Al terminar, el servidor de la descarga quedó cerrado.
     expect(await sigueAbierto(aviso.respaldo.url)).toBe(false);
+  });
+
+  test.each(EVENTOS)('%s: marca "prueba": true como segunda clave, igual que los avisos de prueba de la plataforma', async (evento) => {
+    const { url, recibidos, descarga } = await erp();
+    const corrida = await correr(['webhooks', 'enviar', evento, '--url', url], conSecreto);
+    expect(corrida.salida).toBe(0);
+    await descarga();
+
+    const { cuerpo, cabeceras } = recibidos[0]!;
+    expect(cuerpo.startsWith(`{"evento":"${evento}","prueba":true,"id":"`)).toBe(true);
+    // La firma cubre la marca: el SDK verifica el cuerpo tal cual y lo devuelve con `prueba`.
+    const verificado = webhooks.verificar(cuerpo, cabeceras, { secreto: SECRETO });
+    expect(verificado).toMatchObject({ evento, prueba: true });
+    expect(() => webhooks.verificar(cuerpo.replace('"prueba":true,', ''), cabeceras, { secreto: SECRETO })).toThrow(ErrorDeFirma);
   });
 
   test('un receptor que responde 500 sale con 1 y no se espera la descarga', async () => {

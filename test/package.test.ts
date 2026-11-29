@@ -10,7 +10,8 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 const PAQUETE = JSON.parse(readFileSync('package.json', 'utf8'));
 const SUELTOS = ['CHANGELOG.md', 'LICENSE', 'README.md', 'package.json'];
 /** Lo único de `assets/` que se publica: el respaldo que sirve `webhooks enviar`. El script que lo arma
- * (`scripts/armar-respaldo-de-ejemplo.mjs`) no viaja: el código que escribe el .zip y los PDF queda en el repositorio. */
+ * (`scripts/armar-respaldo-de-ejemplo.mjs`) no viaja: el código que escribe el .zip y los PDF queda en el repositorio.
+ * Los respaldos por RUT de `assets/respaldos-de-ejemplo/` tampoco: quedan en el repositorio, para quien los quiera. */
 const ASSETS = ['assets/respaldo-de-ejemplo.zip'];
 
 let temporal = '';

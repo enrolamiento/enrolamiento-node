@@ -93,8 +93,9 @@ lo reconoce. Por eso el SDK:
 - acepta solo `Ambiente.Homologacion` (0) y `Ambiente.Produccion` (1), y lanza `ErrorDeConfiguracion` ante
   cualquier otro valor, sin enviar el pedido;
 - toma el `ambiente` de la llamada o, si falta, el de las opciones del cliente;
-- no envía sin `ambiente` ninguna de las 14 operaciones que lo reciben (las de `caf` salvo `olvidarMemoria`,
-  `certificaciones.v1.actualizarCasillasIntercambio` y `empresas.permisos`): lanza `ErrorDeConfiguracion`;
+- no envía sin `ambiente` ninguna de las 15 operaciones que lo reciben (las de `caf` salvo `olvidarMemoria`,
+  `certificaciones.v1.actualizarCasillasIntercambio`, `certificados.validar` y `empresas.permisos`): lanza
+  `ErrorDeConfiguracion`;
 - rechaza una errata como `Ambiente` o `ambiete`, que de otro modo dejaría el pedido sin `ambiente`.
 
 Defina `ambiente` en el cliente, siempre explícito: así ninguna llamada queda sin él. Cámbielo a
@@ -261,6 +262,9 @@ el secreto o una opción no sirve.
 - Responda con un 2xx en menos de 10 segundos; si el trabajo es lento, conteste primero y procese después.
 - La misma entrega puede llegar más de una vez: deduplique por `evento.id`, el identificador de la entrega.
 - La API puede agregar eventos. Deje una rama `default` que responda 2xx y no haga nada.
+- Un aviso de prueba (uno que se pidió desde el portal o que sale de una sesión de prueba del widget) trae
+  `"prueba": true` como segunda clave, justo después de `evento`, y va firmado igual que los reales: verifíquelo
+  igual y no lo trate como un hecho real de una empresa. Un aviso real no trae la clave; en los tipos es `prueba?: true`.
 
 Un receptor mínimo con `node:http`:
 
@@ -353,8 +357,8 @@ Avisos que debe rechazar:
 ### Probar la descarga del respaldo
 
 `webhooks probar` comprueba que su receptor acepte y rechace los avisos correctos; `webhooks enviar` sigue un aviso
-hasta el final. Manda a su receptor un aviso firmado como los firma Enrolamiento, con el respaldo MiPyme en
-`listo`, y deja el respaldo de ejemplo del paquete para descargar desde `127.0.0.1`, en dos puertos libres que
+hasta el final. Manda a su receptor un aviso de prueba firmado como los firma Enrolamiento, con el respaldo MiPyme
+en `listo`, y deja el respaldo de ejemplo del paquete para descargar desde `127.0.0.1`, en dos puertos libres que
 imitan la descarga de la API: uno es la API y el otro el almacenamiento del archivo. Así ve, en su máquina, el
 camino completo: el aviso, el pedido de la URL y la descarga del `.zip`.
 
@@ -372,6 +376,8 @@ Listo: su receptor aceptó el aviso y descargó el respaldo.
 
 - El evento es `certificacion.finalizada`, el aviso de siempre, que trae la resolución y el respaldo, o
   `respaldo.finalizado`, el respaldo que llega tarde, en su propio aviso. Los dos traen el mismo bloque `respaldo`.
+- El aviso trae `"prueba": true` como segunda clave, como los avisos de prueba de Enrolamiento. Si su receptor
+  descarta los avisos de prueba sin descargar, el comando sale con 1 al vencer `--esperar`.
 - El respaldo de ejemplo es de «Ferretería El Faro SpA» (`11111111-1`, un RUT sintético), con 20 ventas y 10
   compras en los tipos 33, 34 y 61, su XML y su PDF, en el formato del respaldo real. Los documentos son de
   ejemplo, sin firma ni validez tributaria.
@@ -433,10 +439,32 @@ console.log(sesion.id, sesion.expira);
 - La API entrega el `client_secret` una sola vez. Cada llamada crea otra sesión, y hay un máximo de 20 vigentes por
   empresa (`DEMASIADAS_SESIONES`): reutilice la sesión mientras no venza.
 - Tome el RUT de lo que su sistema ya sabe del usuario; no deje que lo escriba.
-- La operación requiere el respaldo MiPyme contratado (si no, `FUNCION_NO_CONTRATADA`).
-- Mientras el widget no esté habilitado en el servidor, la operación responde HTTP 404 sin cuerpo
-  (`ErrorDeNegocio` con `status` 404 y `codigo` `null`): no lo reintente. La API anuncia su habilitación en el
-  [registro de cambios](https://developers.enrolamiento.cl/docs/changelog/).
+- Una sesión real requiere el respaldo MiPyme contratado (si no, `FUNCION_NO_CONTRATADA`) y su cuenta habilitada
+  en producción. Si su cuenta no puede crear la sesión que pide, la API responde 403 con su código, como
+  `ErrorDeNegocio` con `reintentable` `'no'`, y el SDK no reintenta:
+  - `PORTABILIDAD_NO_HABILITADA`: pidió una sesión de prueba (`prueba: true`) y la Portabilidad no está habilitada
+    para su cuenta. Escriba a soporte@enrolamiento.cl.
+  - `PRODUCCION_NO_HABILITADA`: pidió una sesión real y su cuenta todavía no está en producción. Complete
+    Portabilidad › Pasar a producción en el portal, o mande `prueba: true`.
+- Mientras el widget esté apagado en el servidor, la operación responde HTTP 404 sin cuerpo (`ErrorDeNegocio` con
+  `status` 404 y `codigo` `null`): no lo reintente. Hasta la versión 1.18.0 del contrato, los dos casos de arriba
+  también respondían así.
+
+```ts
+import Enrolamiento, { ErrorDeApi } from 'enrolamiento';
+
+const enrolamiento = new Enrolamiento();
+
+try {
+  await enrolamiento.portabilidad.sesiones({ rut: '11111111-1', prueba: true });
+} catch (error) {
+  if (error instanceof ErrorDeApi && error.codigo === 'PORTABILIDAD_NO_HABILITADA') {
+    console.error('La Portabilidad no está habilitada para esta cuenta:', error.urlDeAyuda);
+  } else {
+    throw error;
+  }
+}
+```
 
 ## `conRespuesta()`
 
@@ -502,7 +530,7 @@ const enrolamiento = new Enrolamiento({ ambiente: Ambiente.Homologacion });
 ## Versión del contrato
 
 El SDK se genera del contrato OpenAPI publicado en https://developers.enrolamiento.cl/openapi.json. Esta versión
-se generó de la **1.15.0** del contrato, la misma que exporta `VERSION_DEL_CONTRATO`:
+se generó de la **1.19.0** del contrato, la misma que exporta `VERSION_DEL_CONTRATO`:
 
 ```ts
 import { VERSION, VERSION_DEL_CONTRATO } from 'enrolamiento';
@@ -534,7 +562,15 @@ npm run check:package     # publint --strict y attw --profile esm-only
 npm run contract:pull     # baja el contrato publicado a contract/openapi.json
 npm run generate          # regenera src/generated y los ejemplos del humo desde el contrato
 npm run respaldo:armar    # rearma assets/respaldo-de-ejemplo.zip, el respaldo que entrega `webhooks enviar`
+npm run respaldo:armar -- --todos  # además, uno por RUT sintético en assets/respaldos-de-ejemplo/
 ```
+
+`respaldo:armar -- --todos` escribe, además del respaldo de siempre, el mismo respaldo con cada RUT sintético que
+la API acepta en una sesión de prueba (`11111111-1`, `44444444-4` a `99999999-9` y `12345678-5`), en
+`assets/respaldos-de-ejemplo/mipyme-backup-<RUT>.zip`: la empresa cambia de RUT en todo (la carpeta, los nombres,
+los JSON, los XML y los PDF). Esos archivos quedan en el repositorio y no viajan en el paquete publicado: el
+paquete trae solo `assets/respaldo-de-ejemplo.zip`. Desde código, `armar({ rut })` del mismo script devuelve los
+bytes de uno.
 
 `src/generated/**` y `contract/openapi.json` no se editan a mano: salen de `npm run contract:pull` y
 `npm run generate`, y la integración continua falla si regenerar produce un diff. Cuando el contrato cambia,

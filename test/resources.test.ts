@@ -169,7 +169,7 @@ test('ambiente: el del cliente llega a las operaciones que lo reciben y el oblig
 
 test('toda operación que recibe ambiente, sin él en la llamada ni en el cliente, lanza ErrorDeConfiguracion sin llamar a la API', async () => {
   const conAmbiente = metodosDelContrato().filter(({ id }) => OPERACIONES[id]!.ambiente !== 'no');
-  expect(conAmbiente).toHaveLength(14);
+  expect(conAmbiente).toHaveLength(15);
   for (const { id, camino } of conAmbiente) {
     expect(OPERACIONES[id]!.ambienteObligatorio, id).toBe(true);
     const { ambiente, ...sinAmbiente } = EJEMPLOS[id]!;

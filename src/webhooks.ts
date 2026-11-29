@@ -19,6 +19,12 @@ export interface Respaldo {
 /** La certificación de una empresa terminó. */
 export interface EventoCertificacionFinalizada {
   evento: 'certificacion.finalizada';
+  /**
+   * `true` en un aviso de prueba: uno que se pidió desde el portal o que sale de una sesión de prueba de la
+   * Portabilidad, y que no corresponde a nada real. Va como segunda clave, justo después de `evento`, y la firma la
+   * cubre. Un aviso real no trae la clave.
+   */
+  prueba?: true;
   /** Identificador de la entrega; es el mismo `X-Enrolamiento-Entrega`. */
   id: string;
   fecha: string;
@@ -30,6 +36,12 @@ export interface EventoCertificacionFinalizada {
 /** El respaldo de documentos de una empresa terminó. */
 export interface EventoRespaldoFinalizado {
   evento: 'respaldo.finalizado';
+  /**
+   * `true` en un aviso de prueba: uno que se pidió desde el portal o que sale de una sesión de prueba de la
+   * Portabilidad, y que no corresponde a nada real. Va como segunda clave, justo después de `evento`, y la firma la
+   * cubre. Un aviso real no trae la clave.
+   */
+  prueba?: true;
   /** Identificador de la entrega; es el mismo `X-Enrolamiento-Entrega`. */
   id: string;
   fecha: string;

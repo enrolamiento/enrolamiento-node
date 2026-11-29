@@ -241,7 +241,7 @@
             }
           }
         },
-        "description": "`FUNCION_NO_CONTRATADA`: su cuenta no tiene contratado el respaldo MiPyme, que es la función que\nusa la portabilidad. La función se contrata aparte: actívela en Mi plan,\nhttps://app.enrolamiento.cl/MiPlan, dentro de su cuenta del portal. No reintente; la respuesta\nes la misma mientras la función no esté habilitada para su cuenta.\n\nLa API responde antes de ejecutar la operación: no se creó ninguna sesión. Trae\n`X-Codigo-Error`, `X-Reintentable: no` y `Cache-Control: no-store`.\n\nUn 403 **sin** `X-Codigo-Error`, con un texto literal, es otro rechazo: la operación no está\ndisponible para esta credencial. No reintente con ella.",
+        "description": "`FUNCION_NO_CONTRATADA`: su cuenta no tiene contratado el respaldo MiPyme, que es la función que\nusa la portabilidad. La función se contrata aparte: actívela en Mi plan,\nhttps://app.enrolamiento.cl/MiPlan, dentro de su cuenta del portal. No reintente; la respuesta\nes la misma mientras la función no esté habilitada para su cuenta.\n\nLa API responde antes de ejecutar la operación: no se creó ninguna sesión. Trae\n`X-Codigo-Error`, `X-Reintentable: no` y `Cache-Control: no-store`.\n\nEn v1/portabilidad/sesiones el mismo `403` trae también, con su `X-Codigo-Error`,\n`PORTABILIDAD_NO_HABILITADA` (las sesiones de prueba no están habilitadas para su cuenta) y\n`PRODUCCION_NO_HABILITADA` (su cuenta todavía no crea sesiones reales): la descripción de la operación\ndice qué hacer con cada uno. Ninguno se reintenta.\n\nUn 403 **sin** `X-Codigo-Error`, con un texto literal, es otro rechazo: la operación no está\ndisponible para esta credencial. No reintente con ella.",
         "headers": {
           "Cache-Control": {
             "description": "Siempre `no-store`: no guarde esta respuesta en ninguna caché.",
@@ -1306,7 +1306,21 @@
             ]
           },
           "FechaResolucion": {
-            "description": "Fecha de resolución.",
+            "description": "Fecha de resolución (Producción).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "FechaResolucionHomo": {
+            "description": "Fecha de resolución (Certificación/Homologación).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "FormaActuacionRepresentantes": {
+            "description": "Forma de actuación de los representantes legales (ej. \"Cualquiera\"), según el SII. Solo con representantes=true; si no, null.",
             "type": [
               "string",
               "null"
@@ -1320,7 +1334,12 @@
             ]
           },
           "NumeroResolucion": {
-            "description": "Número de resolución.",
+            "description": "Número de resolución (Producción).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "NumeroResolucionHomo": {
+            "description": "Número de resolución (Certificación/Homologación).",
             "format": "int32",
             "type": "integer"
           },
@@ -1335,6 +1354,16 @@
             "description": "Razon social (Leida desde el SII)",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "RepresentantesLegales": {
+            "description": "Representantes legales vigentes registrados en el SII. Solo con representantes=true; si no, null. Si Mi SII no responde, lista vacía.",
+            "items": {
+              "$ref": "#/components/schemas/RepresentanteLegal"
+            },
+            "type": [
+              "array",
               "null"
             ]
           },
@@ -1730,6 +1759,33 @@
           "MuestrasImpresas",
           "VerificacionSII"
         ]
+      },
+      "RepresentanteLegal": {
+        "description": "Representante legal de la empresa, según el SII (Mi SII, Datos tributarios, Estructura legal y societaria).",
+        "properties": {
+          "FechaInicio": {
+            "description": "Fecha desde la cual es representante legal vigente (yyyy-MM-dd).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "Nombre": {
+            "description": "Nombre o razón social del representante.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "Rut": {
+            "description": "RUT del representante, con dígito verificador (ej. 22222222-2).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
       },
       "Respaldo": {
         "description": "Un respaldo MiPyme: el bloque `respaldo` del aviso por webhook con su `id` adelante. Las claves vienen siempre en el orden de esta tabla y con `null` explícito; `codigo` aparece solo con `fallido`. Los ejemplos de la referencia muestran las claves ordenadas alfabéticamente: el orden real es el de esta tabla.",
@@ -2456,7 +2512,7 @@
     },
     "description": "API de Enrolamiento: certificación de emisores de documentos tributarios electrónicos ante el\nSII, folios (CAF), certificados digitales y datos de empresas.\n\n## Autenticación\n\nHTTP Basic en cada request: el usuario es el `UserName` del cliente y la contraseña, su `APIKey`.\nSin el header, la API responde **401** con `{\"Message\": …}` en JSON; con otro esquema o con\ncredenciales inválidas, **401** sin cuerpo. En los dos casos manda `WWW-Authenticate: Basic`.\n\n## Formatos\n\nJSON. Mande siempre `Accept: application/json` y, en todo request con cuerpo,\n`Content-Type: application/json`: sin ese header el cuerpo no se lee como JSON, y qué hace la\nAPI en ese caso no está verificado. La API también negocia XML (`application/xml`, `text/xml`)\ncomo legado; este contrato documenta solo JSON.\n\nVarias lecturas son POST (las consultas de CAF y de empresa) porque el certificado viaja en el\ncuerpo.\n\n## Errores: cuatro familias\n\n- **Negocio** (`text/plain`): casi siempre **HTTP 500**, también para rechazos que no son fallas\n  (`INSUFICIENTE_SALDO`, `CERT_REQUERIDO`). El cuerpo es `CODIGO:mensaje` o\n  `CODIGO:SUBCODIGO:mensaje -- excepción`. El 404 de negocio de las certificaciones trae solo el\n  mensaje («No existe una certificación…»), igual que el 403 de las certificaciones. Desde la 1.10.0, las operaciones de\n  Respaldos responden sus errores de negocio con su status y con código: `404`, `409` y `410`,\n  `CODIGO:mensaje` con `X-Codigo-Error`. Desde la 1.11.0, las operaciones de folios (CAF) y de\n  Respaldos se usan solo si su cuenta tiene contratada la función: sin contrato responden `403`\n  `FUNCION_NO_CONTRATADA`, y si la API no pudo verificarlo, `503` `FUNCION_NO_VERIFICABLE`\n  (reintentable), los dos con `X-Codigo-Error`. **El status no sirve para decidir un reintento; el\n  código sí**: cada código está clasificado en `x-errores` (raíz), y cada operación lista en\n  `x-reintentable` qué se reintenta solo, qué con cuidado y qué nunca, para los códigos de su\n  catálogo (`x-error-codes`). Esa lista no es completa: los códigos que se arman en tiempo de\n  ejecución no figuran en ninguna operación.\n  **Regla de respaldo:** un código que no figura en `x-reintentable` de la operación se resuelve con\n  `x-errores` aplicando la misma regla de idempotencia de la operación (`si` y\n  `x-idempotente: true` → automático; `si` sin eso, o `desconocido` → manual; `no` → nunca).\n  Desde la versión 1.1, cada error de negocio con código trae además `X-Codigo-Error` y\n  `X-Reintentable` (el valor de `x-errores` para ese código), y `Retry-After` cuando vale\n  reintentar.\n- **Framework** (`application/json`): verbo incorrecto, parámetro de query obligatorio ausente,\n  parámetro numérico de la ruta que no convierte (**400**) o excepción no controlada. Cuerpo\n  `{\"Message\": …}`; puede traer además el detalle (`MessageDetail` y, en un 500,\n  `ExceptionMessage`, `ExceptionType` y `StackTrace`), según la configuración del servidor.\n  No dependa del detalle. Desde la versión 1.1, una excepción no controlada de un tipo que la\n  API reconoce (las de negocio y las del certificado) ya no sale acá: sale como error de\n  negocio, `text/plain` con su código.\n- **Autenticación**: 401; con cuerpo JSON solo si falta el header `Authorization`.\n- **Rate limit**: 409 **sin** `X-Codigo-Error`, abajo.\n\n**Precedencia: si la respuesta trae `X-Codigo-Error`, decide el código.** Un 409 o un 404 con\n`X-Codigo-Error` es un error de negocio: se busca su código en `x-reintentable` de la operación,\ny esa clasificación manda sobre la entrada `\"409\"` de `automatico`, que es la del rate limit. Un\n409 sin `X-Codigo-Error` es el rate limit.\n\nUna URL que no corresponde a ninguna operación (una ruta mal escrita, un segmento de más o de\nmenos) en general no llega a la API: el 404 lo responde el servidor web con una página HTML, no\ncon JSON. Esto se infiere del código y no está verificado contra el servidor desplegado. Para\nclasificar un 404, reconozca en positivo el de negocio: con `X-Codigo-Error`, `CODIGO:mensaje`\n(por ejemplo `RESPALDO_NO_EXISTE`); sin código, el de las certificaciones, texto plano que\nempieza con «No existe una certificación…», como siempre. Cualquier otro 404 es una URL que no\ncorresponde a ninguna operación: un JSON con `Message` o una página HTML del servidor.\n\n## Rate limit\n\nLa API limita a **120 requests por minuto**. El límite no se cuenta por credencial: se cuenta\npor la dirección de red desde la que la conexión llega al servidor de la aplicación, que\ndetrás de la infraestructura actual es la de un intermediario de red, y no la del cliente. El\ncupo podría entonces compartirse con otros clientes, y un cliente podría recibir el rechazo sin\nhaber hecho 120 requests propios. Esto no está verificado contra el servidor desplegado, que\npodría contar por cliente. No asuma un cupo propio de 120 por minuto.\n\nEl rechazo es **`409 Conflict`** —no `429`— **sin `X-Codigo-Error`**, con el cuerpo de texto\n`The allowed number of requests has been exceeded.` (no es JSON). El código de la API lo emite\ncon `Content-Type: text/plain; charset=utf-8`; que ninguna capa intermedia lo cambie no está\nverificado contra el servidor desplegado, así que lea el cuerpo como texto sin depender del\nheader.\n\nToda respuesta de la API trae `RateLimit-Limit` (hoy `120`) y `RateLimit-Remaining` (en el 409\ndel rate limit, `0`). **Ese 409 no trae `Retry-After`.** La ventana es fija, de 60 segundos\ndesde el primer request que la abrió; los requests rechazados también cuentan. El contador vive\nen la memoria del proceso de la aplicación y vuelve a cero cuando ese proceso se recicla. Ante\nun 409 sin `X-Codigo-Error`, esperar al menos 60 segundos antes de reintentar.",
     "title": "API de Enrolamiento",
-    "version": "1.15.0"
+    "version": "1.19.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -9663,13 +9719,24 @@
             }
           },
           {
-            "description": "Actualiza los permisos, si el certificado es admin, pero no tiene los permisos, (enviar, consultar, obtener, firmar, anular). Por defecto no se actualiza, solo se consulta. Pasar \"true\" para actualizar.",
+            "description": "Actualiza los permisos, si el certificado es admin, pero no tiene los permisos, (enviar, consultar, obtener, firmar, anular). Por defecto no se actualiza, solo se consulta. Pasar \"true\" para actualizar. Solo se acepta con ambiente Homologacion: con Produccion responde DATOS_INVALIDOS.",
             "in": "query",
             "name": "actualizar",
             "required": false,
             "schema": {
               "default": false,
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Ambiente del SII contra el que se valida el certificado: 0 = Homologación (certificación), 1 = Producción. Si se omite, valida en **producción**: páselo siempre explícito. Un certificado habilitado solo en uno de los dos ambientes queda rechazado al validar contra el otro. Con `actualizar=true` solo se acepta 0: con producción responde `DATOS_INVALIDOS`. Un valor que no es un número (por ejemplo `prod`) no da error: valida en producción, el default. Un número distinto de 0 y 1 no da error y valida en homologación.",
+            "example": 0,
+            "in": "query",
+            "name": "ambiente",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Ambiente",
+              "default": 1
             }
           }
         ],
@@ -9729,32 +9796,32 @@
           {
             "label": "cURL",
             "lang": "bash",
-            "source": "curl --request POST \\\n  --url https://api.enrolamiento.cl/v1/certificado/1-9/validar \\\n  --header 'Accept: application/json' \\\n  --header 'Authorization: Basic <base64 de usuario:apikey>' \\\n  --header 'Content-Type: application/json' \\\n  --data '\n{\n  \"Contrasenna\": \"********\",\n  \"Data\": \"MIIC\"\n}\n'"
+            "source": "curl --request POST \\\n  --url 'https://api.enrolamiento.cl/v1/certificado/1-9/validar?ambiente=0' \\\n  --header 'Accept: application/json' \\\n  --header 'Authorization: Basic <base64 de usuario:apikey>' \\\n  --header 'Content-Type: application/json' \\\n  --data '\n{\n  \"Contrasenna\": \"********\",\n  \"Data\": \"MIIC\"\n}\n'"
           },
           {
             "label": "C#",
             "lang": "csharp",
-            "source": "using System.Net.Http.Headers;\nvar client = new HttpClient();\nvar request = new HttpRequestMessage\n{\n  Method = HttpMethod.Post,\n  RequestUri = new Uri(\"https://api.enrolamiento.cl/v1/certificado/1-9/validar\"),\n  Headers =\n  {\n    { \"Accept\", \"application/json\" },\n    { \"Authorization\", \"Basic <base64 de usuario:apikey>\" },\n  },\n  Content = new StringContent(\"{\\\"Contrasenna\\\":\\\"********\\\",\\\"Data\\\":\\\"MIIC\\\"}\")\n  {\n    Headers =\n    {\n      ContentType = new MediaTypeHeaderValue(\"application/json\")\n    }\n  }\n};\nusing (var response = await client.SendAsync(request))\n{\n  response.EnsureSuccessStatusCode();\n  var body = await response.Content.ReadAsStringAsync();\n  Console.WriteLine(body);\n}"
+            "source": "using System.Net.Http.Headers;\nvar client = new HttpClient();\nvar request = new HttpRequestMessage\n{\n  Method = HttpMethod.Post,\n  RequestUri = new Uri(\"https://api.enrolamiento.cl/v1/certificado/1-9/validar?ambiente=0\"),\n  Headers =\n  {\n    { \"Accept\", \"application/json\" },\n    { \"Authorization\", \"Basic <base64 de usuario:apikey>\" },\n  },\n  Content = new StringContent(\"{\\\"Contrasenna\\\":\\\"********\\\",\\\"Data\\\":\\\"MIIC\\\"}\")\n  {\n    Headers =\n    {\n      ContentType = new MediaTypeHeaderValue(\"application/json\")\n    }\n  }\n};\nusing (var response = await client.SendAsync(request))\n{\n  response.EnsureSuccessStatusCode();\n  var body = await response.Content.ReadAsStringAsync();\n  Console.WriteLine(body);\n}"
           },
           {
             "label": "PHP",
             "lang": "php",
-            "source": "<?php\nrequire_once('vendor/autoload.php');\n\n$client = new \\GuzzleHttp\\Client();\n\n$response = $client->request('POST', 'https://api.enrolamiento.cl/v1/certificado/1-9/validar', [\n  'body' => '{\"Contrasenna\":\"********\",\"Data\":\"MIIC\"}',\n  'headers' => [\n    'Accept' => 'application/json',\n    'Authorization' => 'Basic <base64 de usuario:apikey>',\n    'Content-Type' => 'application/json',\n  ],\n]);\n\necho $response->getBody();"
+            "source": "<?php\nrequire_once('vendor/autoload.php');\n\n$client = new \\GuzzleHttp\\Client();\n\n$response = $client->request('POST', 'https://api.enrolamiento.cl/v1/certificado/1-9/validar?ambiente=0', [\n  'body' => '{\"Contrasenna\":\"********\",\"Data\":\"MIIC\"}',\n  'headers' => [\n    'Accept' => 'application/json',\n    'Authorization' => 'Basic <base64 de usuario:apikey>',\n    'Content-Type' => 'application/json',\n  ],\n]);\n\necho $response->getBody();"
           },
           {
             "label": "Java",
             "lang": "java",
-            "source": "HttpRequest request = HttpRequest.newBuilder()\n    .uri(URI.create(\"https://api.enrolamiento.cl/v1/certificado/1-9/validar\"))\n    .header(\"Accept\", \"application/json\")\n    .header(\"Authorization\", \"Basic <base64 de usuario:apikey>\")\n    .header(\"Content-Type\", \"application/json\")\n    .method(\"POST\", HttpRequest.BodyPublishers.ofString(\"{\\\"Contrasenna\\\":\\\"********\\\",\\\"Data\\\":\\\"MIIC\\\"}\"))\n    .build();\nHttpResponse<String> response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());\nSystem.out.println(response.body());"
+            "source": "HttpRequest request = HttpRequest.newBuilder()\n    .uri(URI.create(\"https://api.enrolamiento.cl/v1/certificado/1-9/validar?ambiente=0\"))\n    .header(\"Accept\", \"application/json\")\n    .header(\"Authorization\", \"Basic <base64 de usuario:apikey>\")\n    .header(\"Content-Type\", \"application/json\")\n    .method(\"POST\", HttpRequest.BodyPublishers.ofString(\"{\\\"Contrasenna\\\":\\\"********\\\",\\\"Data\\\":\\\"MIIC\\\"}\"))\n    .build();\nHttpResponse<String> response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());\nSystem.out.println(response.body());"
           },
           {
             "label": "Python",
             "lang": "python",
-            "source": "import requests\n\nurl = \"https://api.enrolamiento.cl/v1/certificado/1-9/validar\"\n\npayload = {\n  \"Contrasenna\": \"********\",\n  \"Data\": \"MIIC\"\n}\nheaders = {\n  \"Accept\": \"application/json\",\n  \"Authorization\": \"Basic <base64 de usuario:apikey>\",\n  \"Content-Type\": \"application/json\"\n}\n\nresponse = requests.post(url, json=payload, headers=headers)\n\nprint(response.text)"
+            "source": "import requests\n\nurl = \"https://api.enrolamiento.cl/v1/certificado/1-9/validar?ambiente=0\"\n\npayload = {\n  \"Contrasenna\": \"********\",\n  \"Data\": \"MIIC\"\n}\nheaders = {\n  \"Accept\": \"application/json\",\n  \"Authorization\": \"Basic <base64 de usuario:apikey>\",\n  \"Content-Type\": \"application/json\"\n}\n\nresponse = requests.post(url, json=payload, headers=headers)\n\nprint(response.text)"
           },
           {
             "label": "JavaScript",
             "lang": "js",
-            "source": "const options = {\n  method: 'POST',\n  headers: {\n    Accept: 'application/json',\n    Authorization: 'Basic <base64 de usuario:apikey>',\n    'Content-Type': 'application/json'\n  },\n  body: JSON.stringify({Contrasenna: '********', Data: 'MIIC'})\n};\n\nfetch('https://api.enrolamiento.cl/v1/certificado/1-9/validar', options)\n  .then(res => res.json())\n  .then(res => console.log(res))\n  .catch(err => console.error(err));"
+            "source": "const options = {\n  method: 'POST',\n  headers: {\n    Accept: 'application/json',\n    Authorization: 'Basic <base64 de usuario:apikey>',\n    'Content-Type': 'application/json'\n  },\n  body: JSON.stringify({Contrasenna: '********', Data: 'MIIC'})\n};\n\nfetch('https://api.enrolamiento.cl/v1/certificado/1-9/validar?ambiente=0', options)\n  .then(res => res.json())\n  .then(res => console.log(res))\n  .catch(err => console.error(err));"
           }
         ],
         "x-error-codes": [
@@ -9806,6 +9873,12 @@
               "El certificado no tiene permisos para la empresa {rut}.",
               "El certificado no tiene permisos para la empresa."
             ],
+            "status": 500
+          },
+          {
+            "codigo": "DATOS_INVALIDOS",
+            "familia": "negocio",
+            "mensaje": "El parametro actualizar solo se acepta con ambiente Homologacion.",
             "status": 500
           },
           {
@@ -9864,6 +9937,7 @@
             "CERT_REQUERIDO",
             "CERT_REVOCADO",
             "CERT_SIN_PERMISO",
+            "DATOS_INVALIDOS",
             "SEC_EMP_NOT_AUTHORIZED",
             "SEC_USER_BOLSII"
           ]
@@ -10122,6 +10196,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Si es \"true\", agrega los representantes legales vigentes y su forma de actuación, leídos de Mi SII (producción). Suma dos consultas al SII, por eso no se incluyen por defecto: sin el parámetro, RepresentantesLegales y FormaActuacionRepresentantes vienen en null.",
+            "in": "query",
+            "name": "representantes",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
           }
         ],
         "requestBody": {
@@ -10163,10 +10247,20 @@
                   ],
                   "DocumentosProd": [],
                   "FechaResolucion": "22-08-2014",
+                  "FechaResolucionHomo": "20-05-2016",
+                  "FormaActuacionRepresentantes": "Cualquiera",
                   "Giro": "Desarrollo de software",
                   "NumeroResolucion": 80,
+                  "NumeroResolucionHomo": 102,
                   "RUT": "11111111-1",
                   "RazonSocial": "Comercial Ejemplo SpA",
+                  "RepresentantesLegales": [
+                    {
+                      "FechaInicio": "2015-03-02",
+                      "Nombre": "JUAN EJEMPLO UNO",
+                      "Rut": "22222222-2"
+                    }
+                  ],
                   "Sucursales": [
                     {
                       "Codigo": "1",
@@ -10376,6 +10470,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Si es \"true\", agrega los representantes legales vigentes y su forma de actuación, leídos de Mi SII (producción). Suma dos consultas al SII, por eso no se incluyen por defecto: sin el parámetro, RepresentantesLegales y FormaActuacionRepresentantes vienen en null.",
+            "in": "query",
+            "name": "representantes",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
           }
         ],
         "requestBody": {
@@ -10417,10 +10521,20 @@
                   ],
                   "DocumentosProd": [],
                   "FechaResolucion": "22-08-2014",
+                  "FechaResolucionHomo": "20-05-2016",
+                  "FormaActuacionRepresentantes": "Cualquiera",
                   "Giro": "Desarrollo de software",
                   "NumeroResolucion": 80,
+                  "NumeroResolucionHomo": 102,
                   "RUT": "11111111-1",
                   "RazonSocial": "Comercial Ejemplo SpA",
+                  "RepresentantesLegales": [
+                    {
+                      "FechaInicio": "2015-03-02",
+                      "Nombre": "JUAN EJEMPLO UNO",
+                      "Rut": "22222222-2"
+                    }
+                  ],
                   "Sucursales": [
                     {
                       "Codigo": "1",
@@ -10618,7 +10732,7 @@
     },
     "/v1/portabilidad/sesiones": {
       "post": {
-        "description": "Su servidor crea, con su usuario y su `APIKey` como en el resto de la API, una sesión corta para una\nempresa, y le pasa el `client_secret` al widget de portabilidad en el navegador. La `APIKey` nunca\nllega al navegador: el `client_secret` solo sirve para esa empresa y vence a los 60 minutos.\n\n- **Atada a su cuenta y a un RUT.** La sesión solo puede leer la empresa de `rut`, y solo para su\n  cuenta. No deje que el usuario escriba el RUT: tómelo de lo que su sistema ya sabe de él.\n- **Una sesión nueva por llamada.** Cada llamada crea otra sesión con otro `client_secret`, aunque la\n  empresa ya tenga una vigente; las anteriores siguen sirviendo hasta que vencen. Cuando una vence,\n  cree otra: el proceso de la empresa sigue donde estaba.\n- **Hasta 20 sesiones vigentes por empresa.** Con 20 sesiones sin vencer para el mismo `rut` en su\n  cuenta, la siguiente se rechaza con `DEMASIADAS_SESIONES` (reintentable) hasta que alguna venza.\n  No cree una sesión por cada carga de página: reutilice la que ya tiene mientras no venza.\n- **El `client_secret` se entrega una sola vez.** La API guarda solo un resumen y no puede volver a\n  mostrarlo. La respuesta trae `Cache-Control: no-store`.\n- **Modo de prueba.** Con `prueba` en `true` la sesión queda marcada de prueba desde su creación; el\n  navegador no puede cambiarlo. Una sesión de prueba no consulta al SII: recorre un guion, el\n  `escenario`. Con `escenario` el guion de la empresa empieza de cero; sin él, sigue donde iba en\n  las sesiones de prueba anteriores de esa empresa (`camino_feliz` si es la primera). Los escenarios:\n  `camino_feliz`, `certificado_no_administrador`, `conflicto`, `respaldo_en_curso` y\n  `resolucion_emitida`. La respuesta dice cuál recorre la sesión. `escenario` solo se acepta con\n  `prueba` en `true`.\n\nSe usa solo con la función de respaldo MiPyme contratada (`403` `FUNCION_NO_CONTRATADA`, `503`\n`FUNCION_NO_VERIFICABLE`). **El widget que usa esta sesión todavía no está disponible:** esta operación\nresponde `404` mientras el widget no esté habilitado en el servidor, y no crea ninguna sesión.",
+        "description": "Su servidor crea, con su usuario y su `APIKey` como en el resto de la API, una sesión corta para una\nempresa, y le pasa el `client_secret` al widget de portabilidad en el navegador. La `APIKey` nunca\nllega al navegador: el `client_secret` solo sirve para esa empresa y vence a los 60 minutos.\n\n- **Atada a su cuenta y a un RUT.** La sesión solo puede leer la empresa de `rut`, y solo para su\n  cuenta. No deje que el usuario escriba el RUT: tómelo de lo que su sistema ya sabe de él.\n- **Una sesión nueva por llamada.** Cada llamada crea otra sesión con otro `client_secret`, aunque la\n  empresa ya tenga una vigente; las anteriores siguen sirviendo hasta que vencen. Cuando una vence,\n  cree otra: el proceso de la empresa sigue donde estaba.\n- **Hasta 20 sesiones vigentes por empresa.** Con 20 sesiones sin vencer para el mismo `rut` en su\n  cuenta, la siguiente se rechaza con `DEMASIADAS_SESIONES` (reintentable) hasta que alguna venza.\n  No cree una sesión por cada carga de página: reutilice la que ya tiene mientras no venza.\n- **El `client_secret` se entrega una sola vez.** La API guarda solo un resumen y no puede volver a\n  mostrarlo. La respuesta trae `Cache-Control: no-store`.\n- **Modo de prueba.** Con `prueba` en `true` la sesión queda marcada de prueba desde su creación; el\n  navegador no puede cambiarlo. Una sesión de prueba no consulta al SII: recorre un guion, el\n  `escenario`. Con `escenario` el guion de la empresa empieza de cero; sin él, sigue donde iba en\n  las sesiones de prueba anteriores de esa empresa (`camino_feliz` si es la primera). Los escenarios:\n  `camino_feliz`, `certificado_no_administrador`, `conflicto`, `respaldo_en_curso` y\n  `resolucion_emitida`. La respuesta dice cuál recorre la sesión. `escenario` solo se acepta con\n  `prueba` en `true`.\n\nUna sesión real se usa solo con la función de respaldo MiPyme contratada (`403` `FUNCION_NO_CONTRATADA`,\n`503` `FUNCION_NO_VERIFICABLE`) y con su cuenta habilitada en producción. Si su cuenta no puede crear esa\nclase de sesión, la respuesta es `403` con su código, y no se crea ninguna sesión:\n\n- Una de prueba con la Portabilidad no habilitada para su cuenta: `PORTABILIDAD_NO_HABILITADA:La\n  Portabilidad no está habilitada para su cuenta. Escríbanos a soporte@enrolamiento.cl.`.\n- Una real con su cuenta sin producción habilitada: `PRODUCCION_NO_HABILITADA:Su cuenta todavía no crea\n  sesiones reales. Complete Portabilidad › Pasar a producción en el portal, o mande prueba en true.`. Sale\n  antes que `FUNCION_NO_CONTRATADA`: pasar a producción ya exige el respaldo.\n\nHasta la versión 1.18.0 esos dos casos respondían `404` sin cuerpo. El `404` sin cuerpo queda solo para el\nwidget apagado en el servidor.",
         "operationId": "portabilidad_v1_sesiones",
         "requestBody": {
           "content": {
@@ -10691,7 +10805,7 @@
                 }
               }
             },
-            "description": "**El widget todavía no está habilitado en el servidor.** Mientras no lo esté, esta operación\nresponde 404 **sin cuerpo** y con `Cache-Control: no-store`, a un request bien formado y con una\ncredencial válida: no se creó ninguna sesión. No lo reintente; la respuesta es la misma hasta que\nel widget se habilite, y eso se anuncia en el registro de cambios.\n\nUn 404 con cuerpo es otra cosa: una URL que no corresponde a ninguna operación, como en el resto\nde la API (ver la descripción de la API).",
+            "description": "**El widget está apagado en el servidor.** Mientras lo esté, esta operación responde 404 **sin\ncuerpo** y con `Cache-Control: no-store`, a un request bien formado y con una credencial válida: no se\ncreó ninguna sesión. No lo reintente; la respuesta es la misma hasta que el widget se encienda. Que su\ncuenta no pueda crear esa clase de sesión no es este 404: desde la versión 1.19.0 es un `403` con\n`PORTABILIDAD_NO_HABILITADA` o `PRODUCCION_NO_HABILITADA`.\n\nUn 404 con cuerpo es otra cosa: una URL que no corresponde a ninguna operación, como en el resto\nde la API (ver la descripción de la API).",
             "headers": {
               "Cache-Control": {
                 "description": "`no-store` en el 404 del widget sin habilitar.",
@@ -10816,6 +10930,18 @@
             "status": 403
           },
           {
+            "codigo": "PORTABILIDAD_NO_HABILITADA",
+            "familia": "negocio",
+            "mensaje": "La Portabilidad no está habilitada para su cuenta. Escríbanos a soporte@enrolamiento.cl.",
+            "status": 403
+          },
+          {
+            "codigo": "PRODUCCION_NO_HABILITADA",
+            "familia": "negocio",
+            "mensaje": "Su cuenta todavía no crea sesiones reales. Complete Portabilidad › Pasar a producción en el portal, o mande prueba en true.",
+            "status": 403
+          },
+          {
             "codigo": "DATOS_INVALIDOS",
             "familia": "negocio-dinamico",
             "mensajes": [
@@ -10863,7 +10989,9 @@
           ],
           "nunca": [
             "DATOS_INVALIDOS",
-            "FUNCION_NO_CONTRATADA"
+            "FUNCION_NO_CONTRATADA",
+            "PORTABILIDAD_NO_HABILITADA",
+            "PRODUCCION_NO_HABILITADA"
           ]
         },
         "x-sdk-group": "portabilidad",
@@ -12796,6 +12924,14 @@
     },
     "PARAMETRO_FUERA_DE_RANGO": {
       "accion": "Un parámetro de la consulta está fuera del rango permitido: `mesesVentana` de caf_v1_consulta, que va de 1 a 60; `folioInicial` y `folioFinal` de caf_v1_estado_folios, que tienen que ser mayores que 0 y con `folioInicial` no mayor que `folioFinal`; o `folioInicial` de caf_v1_reobtener, que tiene que ser un número entero mayor o igual a 1 y venir una sola vez. Corregir el valor: repetir el mismo request da el mismo error.",
+      "reintentable": "no"
+    },
+    "PORTABILIDAD_NO_HABILITADA": {
+      "accion": "Las sesiones de prueba de la Portabilidad no están habilitadas para su cuenta, y no se creó ninguna sesión. No reintentar: la respuesta es la misma hasta que se habilite. Escribir a soporte@enrolamiento.cl.",
+      "reintentable": "no"
+    },
+    "PRODUCCION_NO_HABILITADA": {
+      "accion": "Su cuenta todavía no crea sesiones reales, y no se creó ninguna sesión. No reintentar igual: completar Portabilidad › Pasar a producción en el portal (exige el respaldo MiPyme activo), o crear la sesión con prueba en true. Aparece antes que FUNCION_NO_CONTRATADA.",
       "reintentable": "no"
     },
     "PRODUCTO_REQUERIDO": {

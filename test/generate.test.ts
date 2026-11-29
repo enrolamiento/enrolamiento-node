@@ -84,7 +84,7 @@ test('ambiente: query o ruta en toda operación que tiene un parámetro ambiente
     expect(OPERACIONES[id].ambiente, id).toBe(esperado);
     cuenta[esperado]++;
   }
-  expect(cuenta).toEqual({ no: 20, query: 13, ruta: 1 });
+  expect(cuenta).toEqual({ no: 19, query: 14, ruta: 1 });
 });
 
 test('ambienteObligatorio es true en toda operación que recibe ambiente, la marque el contrato o no', () => {
@@ -98,7 +98,7 @@ test('ambienteObligatorio es true en toda operación que recibe ambiente, la mar
     }
   }
   expect(marcadas).toBe(3);
-  expect(Object.values(OPERACIONES).filter((op) => op.ambienteObligatorio)).toHaveLength(14);
+  expect(Object.values(OPERACIONES).filter((op) => op.ambienteObligatorio)).toHaveLength(15);
 });
 
 test('enCuerpo: las propiedades del esquema del cuerpo, ordenadas; [] sin cuerpo', () => {

@@ -4,6 +4,41 @@ Todos los cambios relevantes de este paquete se anotan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones siguen
 [Versionado Semántico](https://semver.org/lang/es/).
 
+## 0.4.0 - 2026-11-28
+
+Generada de la versión **1.19.0** del contrato OpenAPI de la API de Enrolamiento (la 0.3.0, de la 1.15.0).
+
+### Agregado
+
+- `prueba?: true` en `EventoCertificacionFinalizada` y `EventoRespaldoFinalizado`: un aviso de prueba (pedido desde
+  el portal o de una sesión de prueba del widget) trae `"prueba": true` como segunda clave, justo después de
+  `evento`, y va firmado igual que los reales; `webhooks.verificar` lo devuelve tal cual. Un aviso real no trae la
+  clave.
+- Los códigos `PORTABILIDAD_NO_HABILITADA` y `PRODUCCION_NO_HABILITADA` de `portabilidad.sesiones` (contrato
+  1.19.0): 403, no reintentables. Llegan como `ErrorDeNegocio` con su `codigo`, `reintentable` en `'no'` y su
+  `urlDeAyuda`, y el SDK no los reintenta.
+- `representantes` en `empresas.datos` (contrato 1.18.0): con `true`, la respuesta trae `RepresentantesLegales` y
+  `FormaActuacionRepresentantes`. Y en los tipos de la respuesta, `NumeroResolucionHomo` y `FechaResolucionHomo`
+  (contrato 1.16.0).
+
+### Cambiado
+
+- `enrolamiento webhooks enviar` marca su aviso con `"prueba": true` como segunda clave, igual que los avisos de
+  prueba de Enrolamiento. La firma la cubre.
+- `certificados.validar` recibe `ambiente` (contrato 1.17.0), y el SDK lo exige como en las demás operaciones que
+  lo reciben: sin `ambiente` en la llamada ni en el cliente lanza `ErrorDeConfiguracion` sin enviar el pedido.
+  Sin él, la API validaría contra producción; para validar como antes, mande `ambiente: Ambiente.Homologacion`.
+  `actualizar: true` solo se acepta con homologación.
+- `portabilidad.sesiones` de una cuenta que no puede crear la sesión que pide responde 403 con uno de los dos
+  códigos nuevos, ya no 404 sin cuerpo. El 404 sin cuerpo queda solo para el widget apagado en el servidor.
+
+### Repositorio
+
+- `npm run respaldo:armar -- --todos` arma, además del respaldo de siempre, uno por cada RUT sintético que la API
+  acepta en una sesión de prueba, en `assets/respaldos-de-ejemplo/`, y `armar({ rut })` devuelve los bytes de uno.
+  Esos archivos no viajan en el paquete: el paquete sigue trayendo solo `assets/respaldo-de-ejemplo.zip`, con los
+  mismos bytes que en la 0.3.0.
+
 ## 0.3.0 - 2026-11-28
 
 ### Agregado

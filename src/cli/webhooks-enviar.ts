@@ -19,7 +19,8 @@ Envía un aviso firmado como los firma Enrolamiento, con el respaldo MiPyme en �
 ejemplo del paquete (empresa 11111111-1, 20 ventas y 10 compras) para descargar desde 127.0.0.1, en dos
 puertos que imitan la descarga de la API: la URL del respaldo exige Authorization: Basic (no valida las
 credenciales, solo las exige) y entrega una URL firmada en el otro puerto (en producción, el almacenamiento
-es otro host), que se baja sin Authorization.
+es otro host), que se baja sin Authorization. El aviso trae "prueba": true como segunda clave, como los avisos
+de prueba de Enrolamiento.
 
 Uso:
   ENROLAMIENTO_WEBHOOK_SECRETO=<secreto> enrolamiento webhooks enviar <evento> --url <dirección> [opciones]
@@ -100,7 +101,8 @@ function armarAviso(evento: Evento, urlDelRespaldo: string, bytes: number, secre
   };
   const id = randomUUID();
   const fecha = fechaDeAviso(ahora);
-  const cabeza = { evento, id, fecha, rut: RUT };
+  // `prueba: true` como segunda clave, como marca Enrolamiento sus avisos de prueba: el receptor puede distinguirlos.
+  const cabeza = { evento, prueba: true, id, fecha, rut: RUT };
   const aviso =
     evento === 'certificacion.finalizada'
       ? { ...cabeza, resolucion: { numero: NUMERO_DE_RESOLUCION, fecha: dia(ahora) }, respaldo }

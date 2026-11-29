@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import Enrolamiento from '../src/client.js';
 import {
   EnrolamientoError,
   ErrorDeApi,
@@ -11,6 +12,7 @@ import {
   ErrorDeTiempoAgotado,
   errorDeRespuesta,
 } from '../src/errors.js';
+import { OPERACIONES } from '../src/generated/operations.js';
 
 const OP = 'certificaciones_v1_crear';
 
@@ -226,5 +228,43 @@ describe('errores sin respuesta de la API', () => {
     const e = new ErrorDeConexion(OP, { tiempoAgotado: true, causa: new Error('aborted') });
     expect(e.tiempoAgotado).toBe(true);
     expect(e.message).toMatch(/tiempo/);
+  });
+});
+
+describe('los códigos nuevos de v1/portabilidad/sesiones (contrato 1.19.0)', () => {
+  // Los dos 403 tal como los responde la API: código en X-Codigo-Error y al abrir el cuerpo, X-Reintentable: no.
+  const CASOS = [
+    [
+      'PORTABILIDAD_NO_HABILITADA',
+      { prueba: true },
+      'La Portabilidad no está habilitada para su cuenta. Escríbanos a soporte@enrolamiento.cl.',
+    ],
+    [
+      'PRODUCCION_NO_HABILITADA',
+      { prueba: false },
+      'Su cuenta todavía no crea sesiones reales. Complete Portabilidad › Pasar a producción en el portal, o mande prueba en true.',
+    ],
+  ] as const;
+
+  test.each(CASOS)('%s es ErrorDeApi con código, no reintentable y sin reintento automático', async (codigo, clase, mensaje) => {
+    let llamadas = 0;
+    const fetch: typeof globalThis.fetch = async () => {
+      llamadas += 1;
+      return new Response(`${codigo}:${mensaje}`, {
+        status: 403,
+        headers: { 'X-Codigo-Error': codigo, 'X-Reintentable': 'no', 'Cache-Control': 'no-store' },
+      });
+    };
+    const cliente = new Enrolamiento({ usuario: '77777777-7', apikey: 'clave-de-prueba', fetch, maxReintentos: 3 });
+    const e = await cliente.portabilidad
+      .sesiones({ rut: '11111111-1', referencia_externa: 'cliente-4821', ...clase })
+      .then(() => null, (error: unknown) => error);
+
+    expect(e).toBeInstanceOf(ErrorDeApi);
+    expect(e).toBeInstanceOf(ErrorDeNegocio);
+    expect(e).toMatchObject({ status: 403, codigo, subcodigo: null, mensaje, reintentable: 'no', operacion: 'portabilidad_v1_sesiones' });
+    expect((e as ErrorDeApi).urlDeAyuda).toBe(`https://developers.enrolamiento.cl/docs/errores-y-reintentos/#error-${codigo}`);
+    expect(llamadas).toBe(1);
+    expect(OPERACIONES.portabilidad_v1_sesiones!.reintentable.nunca).toContain(codigo);
   });
 });

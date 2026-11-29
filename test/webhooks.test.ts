@@ -341,6 +341,29 @@ describe('webhooks.verificar', () => {
     expect(recibido.evento === 'respaldo.finalizado' && 'codigo' in recibido.respaldo).toBe(false);
   });
 
+  test('verifica un aviso de prueba: "prueba": true, segunda clave, firmado como los reales', () => {
+    // Los cuerpos de los avisos de prueba que manda Enrolamiento, byte a byte: `"prueba":true` va justo después
+    // de `evento`. Los avisos reales no traen la clave.
+    const avisos = [
+      '{"evento":"certificacion.finalizada","prueba":true,"id":"0f8fad5b-d9cb-469f-a165-70867728950e","fecha":"2026-11-14T15:04:05-03:00","rut":"11111111-1","resolucion":{"numero":80,"fecha":"2026-11-13"},"respaldo":{"estado":"listo","url":"https://api.ejemplo.cl/v1/respaldos/3f9c2a7e5b1d4c08a6e2f0b9d7c41e53/descargar","documentos":{"emitidos":1253,"recibidos":1793,"faltantes":0},"completo_hasta":"2026-11-13","bytes":636000000,"catalogo":"normalizado","disponible_hasta":"2027-02-15"}}',
+      '{"evento":"respaldo.finalizado","prueba":true,"id":"7c9e6679-7425-40de-944b-e07fc1f90ae7","fecha":"2026-11-17T10:30:00-03:00","rut":"11111111-1","respaldo":{"estado":"listo","url":"https://api.ejemplo.cl/v1/respaldos/3f9c2a7e5b1d4c08a6e2f0b9d7c41e53/descargar","documentos":{"emitidos":1253,"recibidos":1793,"faltantes":0},"completo_hasta":"2026-11-13","bytes":636000000,"catalogo":"normalizado","disponible_hasta":"2027-02-15"}}',
+    ];
+    for (const cuerpo of avisos) {
+      const evento = verificar(cuerpo, cabecerasDe(cuerpo));
+      expect(evento).toEqual(JSON.parse(cuerpo));
+      expect(Object.keys(evento).slice(0, 2)).toEqual(['evento', 'prueba']);
+      if (evento.evento === 'certificacion.finalizada' || evento.evento === 'respaldo.finalizado') {
+        expect(evento.prueba).toBe(true);
+      } else {
+        throw new Error(`evento inesperado: ${evento.evento}`);
+      }
+      // Un byte distinto, como quitar la marca de prueba, rompe la firma.
+      const sinMarca = cuerpo.replace('"prueba":true,', '');
+      expect(errorDe(() => verificar(sinMarca, cabecerasDe(cuerpo)))).toBeInstanceOf(ErrorDeFirma);
+    }
+    expect(verificar(CUERPO, cabecerasDe(CUERPO))).not.toHaveProperty('prueba');
+  });
+
   test('prueba y respaldo.finalizado se devuelven tal cual', () => {
     const prueba = { evento: 'prueba', id: '0a1b', fecha: FECHA };
     const respaldo = { evento: 'respaldo.finalizado', id: '2c3d', fecha: FECHA, rut: '77777777-7', respaldo: CERTIFICACION.respaldo };

@@ -271,11 +271,13 @@ export const EJEMPLOS: { readonly [id: string]: Readonly<Record<string, unknown>
   certificados_v1_validar: {
     rut: '11111111-1',
     actualizar: true,
+    ambiente: 0,
     Contrasenna: '********',
     Data: 'MIIC',
   },
   empresas_v1_datos: {
     rut: '11111111-1',
+    representantes: true,
     Contrasenna: '********',
     Data: 'MIIC',
   },

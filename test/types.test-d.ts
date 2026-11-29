@@ -5,7 +5,9 @@ import Enrolamiento, {
   Ambiente,
   Enrolamiento as EnrolamientoConNombre,
   EstadoCertificacion,
+  type EventoCertificacionFinalizada,
   type EventoPrueba,
+  type EventoRespaldoFinalizado,
   type IdDeOperacion,
   type OpcionesDePedido,
   type OpcionesDeVerificacion,
@@ -157,6 +159,15 @@ test('el evento de un webhook se discrimina por `evento` sin conversiones', () =
     expectTypeOf(e).toEqualTypeOf<EventoPrueba>();
     // @ts-expect-error `prueba` no trae `rut`
     void e.rut;
+  }
+});
+
+test('`prueba` es opcional y solo `true` en los avisos de certificación y de respaldo: los reales no lo traen', () => {
+  expectTypeOf<EventoCertificacionFinalizada['prueba']>().toEqualTypeOf<true | undefined>();
+  expectTypeOf<EventoRespaldoFinalizado['prueba']>().toEqualTypeOf<true | undefined>();
+  const e = webhooks.verificar('', {});
+  if (e.evento === 'certificacion.finalizada' || e.evento === 'respaldo.finalizado') {
+    if (e.prueba) expectTypeOf(e.prueba).toEqualTypeOf<true>();
   }
 });
 

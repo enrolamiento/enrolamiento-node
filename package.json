@@ -1,6 +1,6 @@
 {
   "name": "enrolamiento",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "SDK oficial de la API de Enrolamiento para Node: certificaciones ante el SII, CAF, certificados, empresas, portabilidad y respaldos, con errores tipados, reintentos según el contrato y verificación de webhooks.",
   "keywords": [
     "enrolamiento",
@@ -37,7 +37,7 @@
   },
   "files": [
     "dist",
-    "assets",
+    "assets/respaldo-de-ejemplo.zip",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"

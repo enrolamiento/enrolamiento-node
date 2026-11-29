@@ -962,9 +962,18 @@ export interface paths {
          *       `resolucion_emitida`. La respuesta dice cuál recorre la sesión. `escenario` solo se acepta con
          *       `prueba` en `true`.
          *
-         *     Se usa solo con la función de respaldo MiPyme contratada (`403` `FUNCION_NO_CONTRATADA`, `503`
-         *     `FUNCION_NO_VERIFICABLE`). **El widget que usa esta sesión todavía no está disponible:** esta operación
-         *     responde `404` mientras el widget no esté habilitado en el servidor, y no crea ninguna sesión.
+         *     Una sesión real se usa solo con la función de respaldo MiPyme contratada (`403` `FUNCION_NO_CONTRATADA`,
+         *     `503` `FUNCION_NO_VERIFICABLE`) y con su cuenta habilitada en producción. Si su cuenta no puede crear esa
+         *     clase de sesión, la respuesta es `403` con su código, y no se crea ninguna sesión:
+         *
+         *     - Una de prueba con la Portabilidad no habilitada para su cuenta: `PORTABILIDAD_NO_HABILITADA:La
+         *       Portabilidad no está habilitada para su cuenta. Escríbanos a soporte@enrolamiento.cl.`.
+         *     - Una real con su cuenta sin producción habilitada: `PRODUCCION_NO_HABILITADA:Su cuenta todavía no crea
+         *       sesiones reales. Complete Portabilidad › Pasar a producción en el portal, o mande prueba en true.`. Sale
+         *       antes que `FUNCION_NO_CONTRATADA`: pasar a producción ya exige el respaldo.
+         *
+         *     Hasta la versión 1.18.0 esos dos casos respondían `404` sin cuerpo. El `404` sin cuerpo queda solo para el
+         *     widget apagado en el servidor.
          */
         post: operations["portabilidad_v1_sesiones"];
         delete?: never;
@@ -1489,19 +1498,30 @@ export interface components {
             DocumentosHomo?: components["schemas"]["Documento"][] | null;
             /** @description Documentos registrados en el SII (Producíón). */
             DocumentosProd?: components["schemas"]["Documento"][] | null;
-            /** @description Fecha de resolución. */
+            /** @description Fecha de resolución (Producción). */
             FechaResolucion?: string | null;
+            /** @description Fecha de resolución (Certificación/Homologación). */
+            FechaResolucionHomo?: string | null;
+            /** @description Forma de actuación de los representantes legales (ej. "Cualquiera"), según el SII. Solo con representantes=true; si no, null. */
+            FormaActuacionRepresentantes?: string | null;
             /** @description Giro comercial (Leida desde el SII) */
             Giro?: string | null;
             /**
              * Format: int32
-             * @description Número de resolución.
+             * @description Número de resolución (Producción).
              */
             NumeroResolucion?: number;
+            /**
+             * Format: int32
+             * @description Número de resolución (Certificación/Homologación).
+             */
+            NumeroResolucionHomo?: number;
             /** @description RUT de la empresa consultada, normalizado por la API. */
             RUT?: string | null;
             /** @description Razon social (Leida desde el SII) */
             RazonSocial?: string | null;
+            /** @description Representantes legales vigentes registrados en el SII. Solo con representantes=true; si no, null. Si Mi SII no responde, lista vacía. */
+            RepresentantesLegales?: components["schemas"]["RepresentanteLegal"][] | null;
             /** @description Sucursales registradas en el SII. */
             Sucursales?: components["schemas"]["Sucursal"][] | null;
         };
@@ -1639,6 +1659,15 @@ export interface components {
          * @enum {integer}
          */
         ReiniciarProceso: 0 | 1 | 2;
+        /** @description Representante legal de la empresa, según el SII (Mi SII, Datos tributarios, Estructura legal y societaria). */
+        RepresentanteLegal: {
+            /** @description Fecha desde la cual es representante legal vigente (yyyy-MM-dd). */
+            FechaInicio?: string | null;
+            /** @description Nombre o razón social del representante. */
+            Nombre?: string | null;
+            /** @description RUT del representante, con dígito verificador (ej. 22222222-2). */
+            Rut?: string | null;
+        };
         /** @description Un respaldo MiPyme: el bloque `respaldo` del aviso por webhook con su `id` adelante. Las claves vienen siempre en el orden de esta tabla y con `null` explícito; `codigo` aparece solo con `fallido`. Los ejemplos de la referencia muestran las claves ordenadas alfabéticamente: el orden real es el de esta tabla. */
         Respaldo: {
             /**
@@ -2136,6 +2165,11 @@ export interface components {
          *
          *     La API responde antes de ejecutar la operación: no se creó ninguna sesión. Trae
          *     `X-Codigo-Error`, `X-Reintentable: no` y `Cache-Control: no-store`.
+         *
+         *     En v1/portabilidad/sesiones el mismo `403` trae también, con su `X-Codigo-Error`,
+         *     `PORTABILIDAD_NO_HABILITADA` (las sesiones de prueba no están habilitadas para su cuenta) y
+         *     `PRODUCCION_NO_HABILITADA` (su cuenta todavía no crea sesiones reales): la descripción de la operación
+         *     dice qué hacer con cada uno. Ninguno se reintenta.
          *
          *     Un 403 **sin** `X-Codigo-Error`, con un texto literal, es otro rechazo: la operación no está
          *     disponible para esta credencial. No reintente con ella.
@@ -4278,8 +4312,13 @@ export interface operations {
     certificados_v1_validar: {
         parameters: {
             query?: {
-                /** @description Actualiza los permisos, si el certificado es admin, pero no tiene los permisos, (enviar, consultar, obtener, firmar, anular). Por defecto no se actualiza, solo se consulta. Pasar "true" para actualizar. */
+                /** @description Actualiza los permisos, si el certificado es admin, pero no tiene los permisos, (enviar, consultar, obtener, firmar, anular). Por defecto no se actualiza, solo se consulta. Pasar "true" para actualizar. Solo se acepta con ambiente Homologacion: con Produccion responde DATOS_INVALIDOS. */
                 actualizar?: boolean;
+                /**
+                 * @description Ambiente del SII contra el que se valida el certificado: 0 = Homologación (certificación), 1 = Producción. Si se omite, valida en **producción**: páselo siempre explícito. Un certificado habilitado solo en uno de los dos ambientes queda rechazado al validar contra el otro. Con `actualizar=true` solo se acepta 0: con producción responde `DATOS_INVALIDOS`. Un valor que no es un número (por ejemplo `prod`) no da error: valida en producción, el default. Un número distinto de 0 y 1 no da error y valida en homologación.
+                 * @example 0
+                 */
+                ambiente?: components["schemas"]["Ambiente"];
             };
             header?: never;
             path: {
@@ -4369,7 +4408,10 @@ export interface operations {
     };
     empresas_v1_consultar: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Si es "true", agrega los representantes legales vigentes y su forma de actuación, leídos de Mi SII (producción). Suma dos consultas al SII, por eso no se incluyen por defecto: sin el parámetro, RepresentantesLegales y FormaActuacionRepresentantes vienen en null. */
+                representantes?: boolean;
+            };
             header?: never;
             path: {
                 /** @description RUT de la empresa. */
@@ -4419,10 +4461,20 @@ export interface operations {
                      *       ],
                      *       "DocumentosProd": [],
                      *       "FechaResolucion": "22-08-2014",
+                     *       "FechaResolucionHomo": "20-05-2016",
+                     *       "FormaActuacionRepresentantes": "Cualquiera",
                      *       "Giro": "Desarrollo de software",
                      *       "NumeroResolucion": 80,
+                     *       "NumeroResolucionHomo": 102,
                      *       "RUT": "11111111-1",
                      *       "RazonSocial": "Comercial Ejemplo SpA",
+                     *       "RepresentantesLegales": [
+                     *         {
+                     *           "FechaInicio": "2015-03-02",
+                     *           "Nombre": "JUAN EJEMPLO UNO",
+                     *           "Rut": "22222222-2"
+                     *         }
+                     *       ],
                      *       "Sucursales": [
                      *         {
                      *           "Codigo": "1",
@@ -4443,7 +4495,10 @@ export interface operations {
     };
     empresas_v1_datos: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Si es "true", agrega los representantes legales vigentes y su forma de actuación, leídos de Mi SII (producción). Suma dos consultas al SII, por eso no se incluyen por defecto: sin el parámetro, RepresentantesLegales y FormaActuacionRepresentantes vienen en null. */
+                representantes?: boolean;
+            };
             header?: never;
             path: {
                 /** @description RUT de la empresa. */
@@ -4493,10 +4548,20 @@ export interface operations {
                      *       ],
                      *       "DocumentosProd": [],
                      *       "FechaResolucion": "22-08-2014",
+                     *       "FechaResolucionHomo": "20-05-2016",
+                     *       "FormaActuacionRepresentantes": "Cualquiera",
                      *       "Giro": "Desarrollo de software",
                      *       "NumeroResolucion": 80,
+                     *       "NumeroResolucionHomo": 102,
                      *       "RUT": "11111111-1",
                      *       "RazonSocial": "Comercial Ejemplo SpA",
+                     *       "RepresentantesLegales": [
+                     *         {
+                     *           "FechaInicio": "2015-03-02",
+                     *           "Nombre": "JUAN EJEMPLO UNO",
+                     *           "Rut": "22222222-2"
+                     *         }
+                     *       ],
                      *       "Sucursales": [
                      *         {
                      *           "Codigo": "1",
@@ -4563,10 +4628,11 @@ export interface operations {
             401: components["responses"]["NoAutenticado"];
             403: components["responses"]["PortabilidadNoContratada"];
             /**
-             * @description **El widget todavía no está habilitado en el servidor.** Mientras no lo esté, esta operación
-             *     responde 404 **sin cuerpo** y con `Cache-Control: no-store`, a un request bien formado y con una
-             *     credencial válida: no se creó ninguna sesión. No lo reintente; la respuesta es la misma hasta que
-             *     el widget se habilite, y eso se anuncia en el registro de cambios.
+             * @description **El widget está apagado en el servidor.** Mientras lo esté, esta operación responde 404 **sin
+             *     cuerpo** y con `Cache-Control: no-store`, a un request bien formado y con una credencial válida: no se
+             *     creó ninguna sesión. No lo reintente; la respuesta es la misma hasta que el widget se encienda. Que su
+             *     cuenta no pueda crear esa clase de sesión no es este 404: desde la versión 1.19.0 es un `403` con
+             *     `PORTABILIDAD_NO_HABILITADA` o `PRODUCCION_NO_HABILITADA`.
              *
              *     Un 404 con cuerpo es otra cosa: una URL que no corresponde a ninguna operación, como en el resto
              *     de la API (ver la descripción de la API).

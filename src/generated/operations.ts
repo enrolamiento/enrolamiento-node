@@ -3,7 +3,7 @@
 import type { Operacion } from '../request.js';
 
 /** `info.version` del contrato del que salieron estas operaciones. */
-export const VERSION_DEL_CONTRATO = '1.15.0';
+export const VERSION_DEL_CONTRATO = '1.19.0';
 
 /** Una entrada por operación del contrato, por `operationId`. Los alias (`x-alias-de`) no están. */
 export const OPERACIONES: { readonly [id: string]: Operacion } = {
@@ -908,13 +908,13 @@ export const OPERACIONES: { readonly [id: string]: Operacion } = {
     metodo: 'POST',
     ruta: '/v1/certificado/{rut}/validar',
     enRuta: ['rut'],
-    enQuery: ['actualizar'],
+    enQuery: ['actualizar', 'ambiente'],
     enCabecera: {},
     enCuerpo: ['Contrasenna', 'Data'],
     cuerpo: 'plano',
     idempotente: false,
-    ambiente: 'no',
-    ambienteObligatorio: false,
+    ambiente: 'query',
+    ambienteObligatorio: true,
     queryFija: {},
     reintentable: {
       automatico: ['409'],
@@ -927,6 +927,7 @@ export const OPERACIONES: { readonly [id: string]: Operacion } = {
         'CERT_REQUERIDO',
         'CERT_REVOCADO',
         'CERT_SIN_PERMISO',
+        'DATOS_INVALIDOS',
         'SEC_EMP_NOT_AUTHORIZED',
         'SEC_USER_BOLSII',
       ],
@@ -937,7 +938,7 @@ export const OPERACIONES: { readonly [id: string]: Operacion } = {
     metodo: 'POST',
     ruta: '/v1/empresas/{rut}/datos',
     enRuta: ['rut'],
-    enQuery: [],
+    enQuery: ['representantes'],
     enCabecera: {},
     enCuerpo: ['Contrasenna', 'Data'],
     cuerpo: 'plano',
@@ -1007,7 +1008,12 @@ export const OPERACIONES: { readonly [id: string]: Operacion } = {
     reintentable: {
       automatico: ['409'],
       manual: ['DEMASIADAS_SESIONES', 'ERROR_GENERAL', 'FUNCION_NO_VERIFICABLE'],
-      nunca: ['DATOS_INVALIDOS', 'FUNCION_NO_CONTRATADA'],
+      nunca: [
+        'DATOS_INVALIDOS',
+        'FUNCION_NO_CONTRATADA',
+        'PORTABILIDAD_NO_HABILITADA',
+        'PRODUCCION_NO_HABILITADA',
+      ],
     },
   },
   respaldos_v1_consultar: {

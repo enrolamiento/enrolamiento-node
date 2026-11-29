@@ -1,7 +1,8 @@
-// Los respaldos de ejemplo que viajan en el paquete: assets/respaldo-de-ejemplo.zip, el de siempre, y uno por
-// RUT sintético en assets/respaldos-de-ejemplo/. Los arma scripts/armar-respaldo-de-ejemplo.mjs; estas pruebas
-// revisan en cada uno un subconjunto de las reglas del validador interno de respaldos (E, J, D, C y P), que
-// cada uno lleve su RUT y que el script siga dando los mismos bytes.
+// Los respaldos de ejemplo: assets/respaldo-de-ejemplo.zip, el de siempre, que viaja en el paquete, y uno por
+// RUT sintético en assets/respaldos-de-ejemplo/, que queda solo en el repositorio. Los arma
+// scripts/armar-respaldo-de-ejemplo.mjs; estas pruebas revisan en cada uno un subconjunto de las reglas del
+// validador interno de respaldos (E, J, D, C y P), que cada uno lleve su RUT y que el script siga dando los
+// mismos bytes.
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
