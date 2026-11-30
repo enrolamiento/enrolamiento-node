@@ -712,7 +712,9 @@ describe('doctor', () => {
   test('un 401 es una falla que dice dónde están las credenciales, sin mostrarlas', async () => {
     const { salida, por, texto } = await comprobar({ env: CREDENCIALES, fetch: api(401, '{"Message":"Authorization has been denied for this request."}').fetch });
     expect(salida).toBe(1);
-    expect(por['api']).toMatchObject({ estado: 'falla', detalle: expect.stringContaining('Mi Cuenta') });
+    // El portal dice «Mi cuenta › API» (pestaña API del grupo Integración): ya no hay «pestaña Integración».
+    expect(por['api']).toMatchObject({ estado: 'falla', detalle: expect.stringContaining('Mi cuenta › API') });
+    expect(por['api']!.detalle).not.toMatch(/pestaña Integración|Mis Datos/);
     // El reloj se compara igual: el 401 también trae `Date`.
     expect(por['reloj']!.estado).toBe('ok');
     expect(texto).not.toMatch(/usuario-privado|apikey-privada/);

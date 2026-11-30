@@ -82,7 +82,7 @@ El cliente lee las credenciales de `ENROLAMIENTO_USUARIO` y `ENROLAMIENTO_APIKEY
 `apikey`. Las lee en el primer pedido, no al crearlo; si faltan, ese pedido lanza `ErrorDeConfiguracion`.
 
 En la API conviven dos RUT. El usuario es el RUT de su empresa, como proveedor de software, el mismo con el que
-entra al portal del cliente; la APIKey es la «Llave de acceso» de **Mi Cuenta**, **Mis Datos**, pestaña **Integración**. El RUT
+entra al portal del cliente; la APIKey es la «Llave de acceso» de **Mi cuenta › API**. El RUT
 de cada llamada es el de la empresa cliente que usted certifica.
 
 No escriba la APIKey en el código ni la mande al navegador.

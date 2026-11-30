@@ -4,6 +4,14 @@ Todos los cambios relevantes de este paquete se anotan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones siguen
 [Versionado Semántico](https://semver.org/lang/es/).
 
+## 0.4.1 - 2026-11-30
+
+### Corregido
+
+- `enrolamiento doctor`, ante un 401, y el README mandan a buscar la APIKey en **Mi cuenta › API**, como dice hoy
+  el portal del cliente (la pestaña API del grupo Integración). Decían «Mi Cuenta, pestaña Integración» y «Mis
+  Datos», nombres que el portal ya no muestra.
+
 ## 0.4.0 - 2026-11-28
 
 Generada de la versión **1.19.0** del contrato OpenAPI de la API de Enrolamiento (la 0.3.0, de la 1.15.0).

@@ -106,7 +106,7 @@ async function comprobarApi(entorno: Entorno): Promise<[Comprobacion, Comprobaci
     }
     const reloj = comprobarReloj(error.cabeceras.get('Date'), enviado, entorno.ahora());
     if (error instanceof ErrorDeAutenticacion) {
-      return [falla('la API rechazó las credenciales (HTTP 401): revise el usuario y la APIKey en Mi Cuenta, pestaña Integración'), reloj];
+      return [falla('la API rechazó las credenciales (HTTP 401): revise el usuario y la APIKey en Mi cuenta › API'), reloj];
     }
     if (error instanceof ErrorDeLimite) {
       return [{ nombre: 'api', estado: 'aviso', detalle: 'la API respondió, pero la cuenta excedió el límite de pedidos: repita en un minuto' }, reloj];

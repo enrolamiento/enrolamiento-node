@@ -99,3 +99,8 @@ test('el README y el CHANGELOG dicen la versión del contrato con que se generó
   expect(README).toContain(VERSION_DEL_CONTRATO);
   expect(CHANGELOG).toContain(VERSION_DEL_CONTRATO);
 });
+
+test('el README manda la APIKey a «Mi cuenta › API», como dice el portal', () => {
+  expect(README).toContain('**Mi cuenta › API**');
+  expect(README).not.toMatch(/pestaña \*\*Integración\*\*|Mis Datos/);
+});
