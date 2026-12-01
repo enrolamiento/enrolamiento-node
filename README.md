@@ -614,9 +614,6 @@ flujos programados de un repositorio público sin actividad durante 60 días: si
 5. Un mantenedor la aprueba con su segundo factor en npmjs.com, en la página del paquete, pestaña
    **Staged Packages**. Hasta entonces la versión no existe para quien instala. La publicación de confianza no
    tiene permiso para `npm publish` directo: el flujo solo no puede poner una versión frente a los usuarios.
-6. Con la versión aprobada, suba el lock de [`enrolamiento/examples`](https://github.com/enrolamiento/examples): en
-   `node/`, en una rama desde `main`, `npm install enrolamiento@X.Y.Z --prefer-online` y commit de
-   `package-lock.json` y `package.json`. Sin ese paso, los ejemplos siguen instalando la versión anterior aunque
-   `latest` ya apunte a la nueva. Sin `--prefer-online`, npm puede contestar con su caché, que todavía no conoce la
-   versión recién aprobada. Compruébelo en un clon limpio: `npm ci` en `node/` instala la versión nueva
-   (`npm ls enrolamiento` la muestra) y `npm test` pasa.
+6. Después de dejarla en espera, el mismo flujo crea un **borrador** de GitHub Release titulado con la etiqueta y
+   con la sección de esa versión del `CHANGELOG.md` como notas (`node scripts/notas-de-version.mjs X.Y.Z`). Al
+   aprobar en npm, publique el borrador de GitHub Release.

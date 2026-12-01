@@ -8,14 +8,19 @@ name: Release
 # staged, and a maintainer approves it with 2FA on npmjs.com (package page, "Staged Packages").
 # The trusted publisher is not allowed to run `npm publish` directly, so a compromised workflow
 # cannot put a version in front of users.
+#
+# After staging, the `github-release` job leaves a draft GitHub Release for the tag, with the
+# tag's section of CHANGELOG.md as its notes (scripts/notas-de-version.mjs). The draft is not
+# public until a maintainer publishes it.
+#
+# Al aprobar en npm, publique el borrador de GitHub Release.
 on:
   push:
     tags:
       - 'v*'
 
-permissions:
-  contents: read
-  id-token: write # required for trusted publishing
+# Each job asks for its own permissions; nothing is granted at the workflow level.
+permissions: {}
 
 concurrency:
   group: release
@@ -26,6 +31,9 @@ jobs:
     name: Stage on npm
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # required for trusted publishing
     steps:
       # Pinned by commit: this job can publish the package.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -52,3 +60,22 @@ jobs:
       - run: npm run check:package
       - run: npm run test:package
       - run: npm stage publish --access public
+
+  github-release:
+    name: Draft GitHub Release
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # create the draft release
+    steps:
+      # Pinned by commit, same as publish: this job can write to the repository.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false # gh reads GH_TOKEN; git does not need the token
+      - name: Notes from the CHANGELOG section of the tag
+        run: node scripts/notas-de-version.mjs "${GITHUB_REF_NAME#v}" > notas.md
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes-file notas.md
