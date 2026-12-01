@@ -59,6 +59,8 @@ jobs:
       - run: npm run test:smoke
       - run: npm run check:package
       - run: npm run test:package
+      - name: The CHANGELOG has the version with its date
+        run: node scripts/notas-de-version.mjs --verificar "${GITHUB_REF_NAME#v}"
       - run: npm stage publish --access public
 
   github-release:

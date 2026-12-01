@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from 'vitest';
-import { notasDeVersion } from '../scripts/notas-de-version.mjs';
+import { notasDeVersion, verificarPublicable } from '../scripts/notas-de-version.mjs';
 
 const CHANGELOG = readFileSync('CHANGELOG.md', 'utf8');
 const SCRIPT = resolve('scripts/notas-de-version.mjs');
@@ -76,4 +76,35 @@ test('por línea de comandos, una versión ausente sale con 1 y el error en stde
   expect(corrida.status).toBe(1);
   expect(corrida.stdout).toBe('');
   expect(corrida.stderr).toContain('El CHANGELOG no tiene la versión 9.9.9');
+});
+
+test('verificarPublicable acepta una versión con fecha y rechaza una sin publicar', () => {
+  expect(() => verificarPublicable(DE_PRUEBA, '1.0.1')).not.toThrow();
+  expect(() => verificarPublicable(DE_PRUEBA, '1.1.0')).toThrow(
+    'El título de la versión 1.1.0 en el CHANGELOG no trae la fecha: «## 1.1.0 - Sin publicar»',
+  );
+  expect(() => verificarPublicable('## 2.0.0\n', '2.0.0')).toThrow('no trae la fecha');
+  expect(() => verificarPublicable(DE_PRUEBA, '9.9.9')).toThrow('El CHANGELOG no tiene la versión 9.9.9');
+});
+
+test('la versión de package.json tiene su sección en el CHANGELOG real', () => {
+  // Que tenga fecha lo verifica el job publish al etiquetar: entre versiones dice «Sin publicar».
+  const version = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version;
+  expect(CHANGELOG.split('\n').some((l) => l.startsWith(`## ${version} - `))).toBe(true);
+});
+
+test('--verificar sale con 0 sin escribir nada si la versión tiene fecha, y con 1 si dice «Sin publicar»', () => {
+  const carpeta = mkdtempSync(join(tmpdir(), 'notas-de-version-'));
+  try {
+    writeFileSync(join(carpeta, 'CHANGELOG.md'), DE_PRUEBA);
+    const bien = spawnSync(process.execPath, [SCRIPT, '--verificar', '1.0.1'], { cwd: carpeta, encoding: 'utf8' });
+    expect(bien.status).toBe(0);
+    expect(bien.stdout).toBe('');
+    const mal = spawnSync(process.execPath, [SCRIPT, '--verificar', '1.1.0'], { cwd: carpeta, encoding: 'utf8' });
+    expect(mal.status).toBe(1);
+    expect(mal.stdout).toBe('');
+    expect(mal.stderr).toContain('Sin publicar');
+  } finally {
+    rmSync(carpeta, { recursive: true, force: true });
+  }
 });

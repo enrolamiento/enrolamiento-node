@@ -3,7 +3,9 @@
 Para quien mantiene el SDK. Cómo se trabaja en el repositorio está en [CONTRIBUTING.md](CONTRIBUTING.md).
 
 1. Suba `version` en `package.json` y `src/version.ts` (una prueba exige que coincidan) y agregue su entrada en
-   `CHANGELOG.md`.
+   `CHANGELOG.md`, con la fecha del día en que etiqueta: `## X.Y.Z - AAAA-MM-DD`. Si la fecha cambia antes de
+   etiquetar, corríjala en un commit. El flujo `Release` falla antes de publicar si el título todavía dice
+   «Sin publicar» o no trae fecha (`node scripts/notas-de-version.mjs --verificar X.Y.Z`).
 2. Si cambió `assets/respaldo-de-ejemplo.zip`, valide el respaldo de ejemplo con el procedimiento interno de respaldos
    antes de etiquetar, con el bloque `respaldo` del aviso como lo esperado: tiene que pasar todas las reglas, con
    solo el aviso de que los XML no traen firma. Es un paso manual, a propósito: ese procedimiento no es parte de
