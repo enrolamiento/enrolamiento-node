@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Preguntas de integración
+    url: https://github.com/orgs/enrolamiento/discussions
+    about: Dudas sobre cómo usar la API, los webhooks o el widget.
+  - name: Algo de su cuenta
+    url: mailto:soporte@enrolamiento.cl
+    about: Credenciales, cobros, una certificación o una empresa en particular. No lo publique en un issue.
+  - name: Seguridad
+    url: https://github.com/enrolamiento/.github/blob/main/SECURITY.md
+    about: Reporte las vulnerabilidades en privado, nunca en un issue público.

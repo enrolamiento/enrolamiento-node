@@ -205,8 +205,14 @@ https://developers.enrolamiento.cl.
 
 ## Soporte
 
-Escriba a soporte@enrolamiento.cl. Incluya la versión del SDK (`VERSION`), la operación y el código de error,
-pero nunca su APIKey, el certificado ni su contraseña.
+- **Dudas de integración:** en las [Discussions](https://github.com/orgs/enrolamiento/discussions) de la organización.
+- **Un error del SDK:** abra un [issue](https://github.com/enrolamiento/enrolamiento-node/issues/new/choose) con la
+  versión del SDK (`VERSION`), la de Node, la operación y el código de error.
+- **Algo de su cuenta** (credenciales, cobros, una certificación o una empresa en particular): soporte@enrolamiento.cl.
+- **Una vulnerabilidad:** repórtela en privado, como dice la
+  [política de seguridad](https://github.com/enrolamiento/.github/blob/main/SECURITY.md).
+
+Los issues y las discusiones son públicos: no pegue su APIKey, certificados ni RUT de clientes.
 
 Para trabajar en el SDK, vea
 [CONTRIBUTING.md](https://github.com/enrolamiento/enrolamiento-node/blob/main/CONTRIBUTING.md) y
