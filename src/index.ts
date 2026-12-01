@@ -27,3 +27,11 @@ export type {
   OpcionesDeVerificacion,
   Respaldo,
 } from './webhooks.js';
+
+/**
+ * La URL del sandbox público de la API, para pasar como `urlBase` y probar sin cuenta. Responde los ejemplos del
+ * contrato y no guarda estado: lo que se crea no queda en ningún lado. Acepta cualquier credencial Basic bien formada
+ * (por ejemplo, usuario `11111111-1` y APIKey `cualquiera`); no use la suya. Nunca devuelve datos reales ni llega al
+ * SII.
+ */
+export const URL_DEL_SANDBOX = 'https://sandbox.enrolamiento.cl';

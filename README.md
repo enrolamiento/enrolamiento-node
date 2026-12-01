@@ -44,6 +44,9 @@ try {
 empresa todavía no tiene una certificación con su cuenta; no es una falla de sus credenciales ni del SDK. Cree la
 certificación con `certificaciones.v2.crear` y vuelva a consultar.
 
+¿Todavía sin cuenta? Pase `urlBase: URL_DEL_SANDBOX` con cualquier `usuario` y `apikey` bien formados: el sandbox
+responde los ejemplos del contrato, sin estado ([Uso avanzado](https://github.com/enrolamiento/enrolamiento-node/blob/main/docs/avanzado.md#sandbox)).
+
 El cliente tiene un método por operación de la API, agrupados como en la
 [referencia](https://developers.enrolamiento.cl/docs/referencia/):
 

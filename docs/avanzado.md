@@ -54,6 +54,28 @@ credenciales; lo que lance llega como `error.cause` de un `ErrorDeConexion`.
 
 `maxReintentos` y `esperaMaximaMs` se explican en [Errores y reintentos](errores-y-reintentos.md#reintentos).
 
+## Sandbox
+
+`URL_DEL_SANDBOX` (`https://sandbox.enrolamiento.cl`) es la API de prueba, para usar el SDK sin cuenta. Responde
+los ejemplos del contrato y no guarda estado: lo que se crea no queda en ningún lado y nunca devuelve datos reales
+ni llega al SII. Acepta cualquier credencial Basic bien formada; no use la suya.
+
+```ts
+import Enrolamiento, { Ambiente, URL_DEL_SANDBOX } from 'enrolamiento';
+
+const sandbox = new Enrolamiento({
+  urlBase: URL_DEL_SANDBOX,
+  usuario: '11111111-1',
+  apikey: 'cualquiera',
+  ambiente: Ambiente.Homologacion,
+});
+
+const estadisticas = await sandbox.certificaciones.v1.stats({});
+console.log('Certificaciones del ejemplo:', estadisticas.Total);
+```
+
+`enrolamiento doctor` revisa siempre la API real, no el sandbox.
+
 ## Tiempos de espera
 
 `timeoutMs` es el tiempo de espera de cada intento, incluida la lectura de la respuesta: por omisión, 65000 ms.

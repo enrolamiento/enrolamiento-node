@@ -230,6 +230,23 @@ test('las opciones del pedido llegan al núcleo', async () => {
   expect(pedidos[0]!.cabeceras.get('X-Prueba')).toBe('si');
 });
 
+test('URL_DEL_SANDBOX: con cualquier credencial Basic, el pedido va al sandbox', async () => {
+  const pedidos: { url: string; autorizacion: string | null }[] = [];
+  const fetch: typeof globalThis.fetch = async (url, init) => {
+    pedidos.push({ url: String(url), autorizacion: new Headers(init?.headers).get('Authorization') });
+    return new Response(JSON.stringify({ Total: 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  expect(entrada.URL_DEL_SANDBOX).toBe('https://sandbox.enrolamiento.cl');
+  const cliente = new Enrolamiento({ urlBase: entrada.URL_DEL_SANDBOX, usuario: '11111111-1', apikey: 'cualquiera', fetch });
+  await cliente.certificaciones.v1.stats({});
+  expect(pedidos).toEqual([
+    {
+      url: 'https://sandbox.enrolamiento.cl/v1/certificaciones/stats',
+      autorizacion: `Basic ${Buffer.from('11111111-1:cualquiera').toString('base64')}`,
+    },
+  ]);
+});
+
 test('el punto de entrada exporta el cliente, las clases de error, los enums y las versiones', () => {
   const clasesDeError = Object.entries(errores).filter(([, valor]) => typeof valor === 'function' && /^[A-Z]/.test(valor.name));
   expect(clasesDeError.map(([nombre]) => nombre)).toHaveLength(10);
@@ -239,6 +256,7 @@ test('el punto de entrada exporta el cliente, las clases de error, los enums y l
       'Enrolamiento',
       ...clasesDeError.map(([nombre]) => nombre),
       ...Object.keys(enums),
+      'URL_DEL_SANDBOX',
       'VERSION',
       'VERSION_DEL_CONTRATO',
       'webhooks',

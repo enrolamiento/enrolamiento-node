@@ -4,6 +4,14 @@ Todos los cambios relevantes de este paquete se anotan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones siguen
 [Versionado Semántico](https://semver.org/lang/es/).
 
+## 0.6.0 - Sin publicar
+
+### Agregado
+
+- `URL_DEL_SANDBOX` (`https://sandbox.enrolamiento.cl`), para pasar como `urlBase` y probar el SDK sin cuenta. El
+  sandbox responde los ejemplos del contrato, sin estado, y acepta cualquier credencial Basic bien formada; nunca
+  devuelve datos reales.
+
 ## 0.5.0 - 2026-11-30
 
 ### Agregado
