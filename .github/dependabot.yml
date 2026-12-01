@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      dev:
+        dependency-type: development
+    ignore:
+      # Van fijados con `overrides` en package.json, y una subida pide
+      # Node 24.18: rompe `npm ci` en Node 22 con EBADENGINE.
+      - dependency-name: "@stoplight/prism-*"
+
+  # release.yml fija las acciones por SHA con un comentario `# vN`:
+  # Dependabot actualiza el SHA y el comentario juntos.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
