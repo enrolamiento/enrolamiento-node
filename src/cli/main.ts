@@ -1,6 +1,9 @@
 import { VERSION_DEL_CONTRATO } from '../generated/operations.js';
 import { VERSION } from '../version.js';
+import { readFileSync } from 'node:fs';
 import { AYUDA_DE_DOCTOR, doctor } from './doctor.js';
+import { cargarArchivoDeEntorno, separarArchivosDeEntorno } from './env-file.js';
+import { sugerirComando } from './sugerir.js';
 import { AYUDA_DE_WEBHOOKS_ENVIAR, webhooksEnviar } from './webhooks-enviar.js';
 import { AYUDA_DE_WEBHOOKS_PROBAR, webhooksProbar } from './webhooks-probar.js';
 
@@ -18,6 +21,8 @@ export interface Entorno {
   versionDeNode: string;
   /** Cuánto se espera la respuesta de un receptor de webhooks. La API espera 10 segundos. */
   esperaDelReceptorMs: number;
+  /** Lee un archivo de texto, para `--env-file`. */
+  leerArchivo: (ruta: string) => string;
 }
 
 /** Códigos de salida: todo bien, una comprobación falló, o el comando está mal escrito o le falta configuración. */
@@ -34,6 +39,9 @@ Uso:
   enrolamiento doctor                                        Comprueba Node, las credenciales y el reloj
   enrolamiento --version
   enrolamiento <comando> --help
+
+Opciones de todos los comandos:
+  --env-file <ruta>    Lee las variables de un archivo .env (no pisa las del entorno)
 
 Ningún comando escribe en la API ni guarda credenciales: se leen del entorno.
 Documentación: https://developers.enrolamiento.cl`;
@@ -53,6 +61,7 @@ function entornoDelProceso(): Entorno {
     ahora: Date.now,
     versionDeNode: process.versions.node,
     esperaDelReceptorMs: 10_000,
+    leerArchivo: (ruta) => readFileSync(ruta, 'utf8'),
   };
 }
 
@@ -63,30 +72,35 @@ function pideAyuda(argumentos: string[]): boolean {
 /** Corre el CLI con `argumentos` (sin `node` ni la ruta del script) y devuelve el código de salida. No lanza. */
 export async function ejecutar(argumentos: string[], parcial: Partial<Entorno> = {}): Promise<number> {
   const entorno = { ...entornoDelProceso(), ...parcial };
-  const [primero, segundo] = argumentos;
   try {
+    // `--env-file` vale en cualquier posición: se saca antes de despachar y cada comando ve el entorno ya cargado.
+    const { rutas, resto: comando } = separarArchivosDeEntorno(argumentos, USO_DE_OPCIONES['ERR_PARSE_ARGS_INVALID_OPTION_VALUE']!);
+    for (const ruta of rutas) entorno.env = cargarArchivoDeEntorno(ruta, entorno.env, entorno.leerArchivo);
+    const [primero, segundo] = comando;
     if (primero === '--version' || primero === '-v') {
       entorno.salida(`${VERSION} (contrato ${VERSION_DEL_CONTRATO})`);
       return SALIDA.bien;
     }
     if (primero === 'webhooks' && segundo === 'probar') {
-      const resto = argumentos.slice(2);
+      const resto = comando.slice(2);
       if (pideAyuda(resto)) return ayuda(entorno, AYUDA_DE_WEBHOOKS_PROBAR);
       return await webhooksProbar(resto, entorno);
     }
     if (primero === 'webhooks' && segundo === 'enviar') {
-      const resto = argumentos.slice(2);
+      const resto = comando.slice(2);
       if (pideAyuda(resto)) return ayuda(entorno, AYUDA_DE_WEBHOOKS_ENVIAR);
       return await webhooksEnviar(resto, entorno);
     }
     if (primero === 'doctor') {
-      const resto = argumentos.slice(1);
+      const resto = comando.slice(1);
       if (pideAyuda(resto)) return ayuda(entorno, AYUDA_DE_DOCTOR);
       return await doctor(resto, entorno);
     }
     if (primero === undefined || primero === '--help' || primero === '-h') return ayuda(entorno, AYUDA);
     // Lo escrito no se repite salvo que tenga forma de nombre de comando: podría ser un secreto pegado por error.
-    throw new ErrorDeUso(/^[a-z-]{1,20}$/.test(primero) ? `No existe el comando «${primero}».` : 'Ese comando no existe.');
+    if (!/^[a-z-]{1,20}$/.test(primero)) throw new ErrorDeUso('Ese comando no existe.');
+    const sugerido = sugerirComando(primero);
+    throw new ErrorDeUso(`No existe el comando «${primero}».${sugerido ? ` ¿Quiso decir «${sugerido}»?` : ''}`);
   } catch (error) {
     if (error instanceof ErrorDeUso) {
       entorno.error(`${error.message}\nVea «enrolamiento --help».`);

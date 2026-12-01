@@ -104,3 +104,8 @@ test('el README manda la APIKey a «Mi cuenta › API», como dice el portal', (
   expect(README).toContain('**Mi cuenta › API**');
   expect(README).not.toMatch(/pestaña \*\*Integración\*\*|Mis Datos/);
 });
+
+test('el README corre el CLI con npx y --env-file, sin la ruta del script dentro de node_modules', () => {
+  expect(README).not.toContain('node_modules/enrolamiento/dist/cli.js');
+  expect(README).toContain('npx enrolamiento --env-file .env doctor');
+});

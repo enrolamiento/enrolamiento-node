@@ -4,6 +4,19 @@ Todos los cambios relevantes de este paquete se anotan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones siguen
 [Versionado Semántico](https://semver.org/lang/es/).
 
+## 0.5.0 - Sin publicar
+
+### Agregado
+
+- `--env-file <ruta>` en todos los comandos de `enrolamiento`, en cualquier posición y también como
+  `--env-file=<ruta>`: lee las variables de un archivo `.env`, en el formato de `node --env-file`, sin pisar las
+  que ya están en el entorno. Reemplaza a `node --env-file=.env node_modules/enrolamiento/dist/cli.js`: ahora basta
+  `npx enrolamiento --env-file .env doctor`.
+- `enrolamiento doctor`, cuando faltan las credenciales, dice dónde están (**Mi cuenta › API**) y cómo cargarlas
+  con `--env-file .env`.
+- Un comando mal escrito sugiere el más parecido: `enrolamiento doctr` responde `¿Quiso decir «doctor»?`. Como
+  hasta ahora, lo escrito se repite solo si tiene forma de nombre de comando.
+
 ## 0.4.1 - 2026-11-30
 
 ### Corregido

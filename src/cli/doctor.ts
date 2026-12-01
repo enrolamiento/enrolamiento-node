@@ -14,7 +14,7 @@ Uso:
   ENROLAMIENTO_USUARIO=<usuario> ENROLAMIENTO_APIKEY=<apikey> enrolamiento doctor [--json]
 
 Con las credenciales en un archivo .env:
-  node --env-file=.env node_modules/enrolamiento/dist/cli.js doctor
+  npx enrolamiento --env-file .env doctor
 
 Sale con 0 si nada falla (un aviso no es una falla), con 1 si algo falla.`;
 
@@ -124,7 +124,7 @@ export async function doctor(argumentos: string[], entorno: Entorno): Promise<nu
   if (faltan.length > 0) {
     const sinCredenciales = 'no se comprobó: faltan las credenciales';
     comprobaciones.push(
-      { nombre: 'credenciales', estado: 'falla', detalle: `falta ${faltan.join(' y ')} en el entorno` },
+      { nombre: 'credenciales', estado: 'falla', detalle: `falta ${faltan.join(' y ')} en el entorno: el usuario es el RUT con que entra al portal y la APIKey está en Mi cuenta › API; guárdelos en un .env y corra con --env-file .env` },
       { nombre: 'api', estado: 'omitida', detalle: sinCredenciales },
       { nombre: 'reloj', estado: 'omitida', detalle: sinCredenciales },
     );

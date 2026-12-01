@@ -9,6 +9,8 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { ejecutar, type Entorno } from '../src/cli/main.js';
 import { CASOS, fechaDeAviso, type ResultadoDeCaso } from '../src/cli/webhooks-probar.js';
 import type { Comprobacion } from '../src/cli/doctor.js';
+import { cargarArchivoDeEntorno } from '../src/cli/env-file.js';
+import { sugerirComando } from '../src/cli/sugerir.js';
 import { ErrorDeFirma, VERSION, VERSION_DEL_CONTRATO, webhooks } from '../src/index.js';
 
 const SECRETO = 'secreto-de-prueba';
@@ -703,7 +705,7 @@ describe('doctor', () => {
     const { fetch, llamadas } = api(200, '{}');
     const { salida, por } = await comprobar({ env: { ENROLAMIENTO_USUARIO: 'u' }, fetch });
     expect(salida).toBe(1);
-    expect(por['credenciales']).toMatchObject({ estado: 'falla', detalle: 'falta ENROLAMIENTO_APIKEY en el entorno' });
+    expect(por['credenciales']).toMatchObject({ estado: 'falla', detalle: expect.stringMatching(/^falta ENROLAMIENTO_APIKEY en el entorno/) });
     expect(por['api']!.estado).toBe('omitida');
     expect(por['reloj']!.estado).toBe('omitida');
     expect(llamadas).toEqual([]);
@@ -780,5 +782,137 @@ describe('doctor', () => {
     const mal = await correr(['doctor'], { env: {}, versionDeNode: '22.12.0' });
     expect(mal.salida).toBe(1);
     expect(mal.stdout).toContain('1 comprobación falló.');
+  });
+});
+
+describe('--env-file', () => {
+  const CREDENCIALES_EN_ARCHIVO = 'ENROLAMIENTO_USUARIO=11111111-1\nENROLAMIENTO_APIKEY=x\n';
+  const AHORA = Date.parse('2026-11-23T12:00:00Z');
+  const api200 = (() => Promise.resolve(new Response('{}', { status: 200, headers: { Date: new Date(AHORA).toUTCString() } }))) as typeof fetch;
+
+  /** Un lector de archivos falso: solo conoce `.env`, y anota qué rutas le pidieron. */
+  function archivo(contenido: string) {
+    const leidas: string[] = [];
+    const leerArchivo = (ruta: string): string => {
+      leidas.push(ruta);
+      if (ruta !== '.env') throw Object.assign(new Error(`ENOENT: no such file or directory, open '${ruta}'`), { code: 'ENOENT' });
+      return contenido;
+    };
+    return { leerArchivo, leidas };
+  }
+
+  async function credenciales(argumentos: string[], entorno: Partial<Entorno>): Promise<Comprobacion> {
+    const corrida = await correr(argumentos, { ahora: () => AHORA, versionDeNode: '22.12.0', fetch: api200, ...entorno });
+    return (JSON.parse(corrida.stdout) as { comprobaciones: Comprobacion[] }).comprobaciones.find((c) => c.nombre === 'credenciales')!;
+  }
+
+  test('carga las variables de un .env y doctor las ve', async () => {
+    const { leerArchivo, leidas } = archivo(CREDENCIALES_EN_ARCHIVO);
+    const corrida = await correr(['--env-file', '.env', 'doctor'], { env: {}, fetch: api200, ahora: () => AHORA, versionDeNode: '22.12.0', leerArchivo });
+    expect(leidas).toEqual(['.env']);
+    expect(corrida.stdout).toMatch(/ok\s+credenciales/);
+    expect(corrida.salida).toBe(0);
+  });
+
+  test('va en cualquier posición y en las dos formas', async () => {
+    for (const argumentos of [
+      ['doctor', '--json', '--env-file', '.env'],
+      ['doctor', '--env-file=.env', '--json'],
+      ['--env-file=.env', 'doctor', '--json'],
+    ]) {
+      const { leerArchivo } = archivo(CREDENCIALES_EN_ARCHIVO);
+      expect({ argumentos, ...(await credenciales(argumentos, { env: {}, leerArchivo })) }).toMatchObject({ argumentos, estado: 'ok' });
+    }
+  });
+
+  test('no pisa lo que ya está en el entorno', () => {
+    const env = cargarArchivoDeEntorno('.env', { ENROLAMIENTO_APIKEY: 'del-entorno' }, () => 'ENROLAMIENTO_APIKEY=del-archivo\nOTRA=1');
+    expect(env).toEqual({ ENROLAMIENTO_APIKEY: 'del-entorno', OTRA: '1' });
+  });
+
+  test('devuelve un entorno nuevo: no toca el que recibe', () => {
+    const original = { YA: 'estaba' };
+    const env = cargarArchivoDeEntorno('.env', original, () => 'NUEVA=1');
+    expect(original).toEqual({ YA: 'estaba' });
+    expect(env).toEqual({ YA: 'estaba', NUEVA: '1' });
+  });
+
+  test('respeta comillas y #', () => {
+    const env = cargarArchivoDeEntorno('.env', {}, () => 'MINI_ERP_COLOR="#1D4ED8"\n# un comentario\nSIN_COMILLAS=valor # comentario\n');
+    expect(env).toEqual({ MINI_ERP_COLOR: '#1D4ED8', SIN_COMILLAS: 'valor' });
+  });
+
+  test('un archivo que no existe sale con 2 y no nombra la ruta', async () => {
+    const RUTA = 'ruta-privada/.env.secreto';
+    for (const argumentos of [['--env-file', RUTA, 'doctor'], [`--env-file=${RUTA}`, 'doctor']]) {
+      const corrida = await correr(argumentos, { leerArchivo: archivo('').leerArchivo, fetch: () => Promise.reject(new Error('no debe llamar a la API')) });
+      expect(corrida).toMatchObject({ salida: 2, stdout: '' });
+      expect(corrida.stderr).toContain('No se pudo leer el archivo de entorno.');
+      expect(corrida.stderr).toContain('Vea «enrolamiento --help».');
+      expect(corrida.stderr).not.toContain('ruta-privada');
+    }
+  });
+
+  test('--env-file sin valor sale con 2 con el mensaje de una opción sin valor', async () => {
+    for (const argumentos of [['doctor', '--env-file'], ['--env-file', '--json', 'doctor'], ['--env-file=', 'doctor'], ['--env-file']]) {
+      const corrida = await correr(argumentos, { leerArchivo: archivo(CREDENCIALES_EN_ARCHIVO).leerArchivo });
+      expect({ argumentos, salida: corrida.salida, stdout: corrida.stdout }).toEqual({ argumentos, salida: 2, stdout: '' });
+      expect(corrida.stderr).toContain('A una opción le falta su valor, o lleva uno que no recibe.');
+    }
+  });
+
+  test('--env-file=.env webhooks probar --listar funciona con la forma =', async () => {
+    const { leerArchivo, leidas } = archivo('ENROLAMIENTO_WEBHOOK_SECRETO=del-archivo\n');
+    const corrida = await correr(['--env-file=.env', 'webhooks', 'probar', '--listar'], { leerArchivo });
+    expect(corrida).toMatchObject({ salida: 0, stderr: '' });
+    expect(corrida.stdout).toContain('prueba');
+    expect(leidas).toEqual(['.env']);
+  });
+
+  test('webhooks probar toma el secreto del archivo', async () => {
+    const { url } = await receptor(verifica);
+    const { leerArchivo } = archivo(`ENROLAMIENTO_WEBHOOK_SECRETO=${SECRETO}\n`);
+    const corrida = await correr(['webhooks', 'probar', '--url', url, '--caso', 'prueba', '--env-file', '.env'], { leerArchivo });
+    expect(corrida.salida).toBe(0);
+  });
+
+  test('la ayuda nombra --env-file', async () => {
+    expect((await correr(['--help'])).stdout).toContain('--env-file <ruta>    Lee las variables de un archivo .env (no pisa las del entorno)');
+  });
+
+  test('doctor sin credenciales dice dónde conseguirlas y cómo cargarlas', async () => {
+    const corrida = await correr(['doctor', '--json'], { env: {}, versionDeNode: '22.12.0' });
+    const fila = (JSON.parse(corrida.stdout) as { comprobaciones: Comprobacion[] }).comprobaciones.find((c) => c.nombre === 'credenciales')!;
+    expect(fila.estado).toBe('falla');
+    expect(fila.detalle).toContain('Mi cuenta › API');
+    expect(fila.detalle).toContain('--env-file .env');
+    expect(fila.detalle).not.toContain('\n');
+  });
+});
+
+describe('sugerencia de comando', () => {
+  test('un comando parecido se sugiere', async () => {
+    const corrida = await correr(['doctr']);
+    expect(corrida.salida).toBe(2);
+    expect(corrida.stderr).toBe('No existe el comando «doctr». ¿Quiso decir «doctor»?\nVea «enrolamiento --help».');
+    expect((await correr(['webhook', 'probar'])).stderr).toContain('¿Quiso decir «webhooks»?');
+  });
+
+  test('uno que no se parece no sugiere nada', async () => {
+    expect((await correr(['xyzzy'])).stderr).toBe('No existe el comando «xyzzy».\nVea «enrolamiento --help».');
+  });
+
+  test('un texto sin forma de comando no se repite ni se sugiere', async () => {
+    const corrida = await correr(['Doctr']);
+    expect(corrida.stderr).toBe('Ese comando no existe.\nVea «enrolamiento --help».');
+  });
+
+  test('sugerirComando: distancia de edición hasta 2, y null si no hay', () => {
+    expect(sugerirComando('doctr')).toBe('doctor');
+    expect(sugerirComando('dotcor')).toBe('doctor');
+    expect(sugerirComando('webhoks')).toBe('webhooks');
+    expect(sugerirComando('wbhoks')).toBe('webhooks');
+    expect(sugerirComando('dc')).toBeNull();
+    expect(sugerirComando('xyzzy')).toBeNull();
   });
 });

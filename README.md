@@ -316,6 +316,10 @@ createServer((req, res) => {
 El paquete trae el comando `enrolamiento`, con tres herramientas para integrar. Es **experimental**: sus opciones y
 su salida pueden cambiar en una versión menor. Ningún comando escribe en la API ni guarda credenciales.
 
+Las credenciales y el secreto de los webhooks se leen del entorno. Con `--env-file .env`, en cualquier posición,
+el comando también los lee de ese archivo, en el formato de `node --env-file`; lo que ya está definido en el
+entorno gana.
+
 ### Probar su receptor de webhooks
 
 Enrolamiento entrega solo a direcciones `https` públicas, así que un receptor en desarrollo no recibe avisos
@@ -327,6 +331,12 @@ cualquier lenguaje.
 
 ```sh
 ENROLAMIENTO_WEBHOOK_SECRETO=secreto-de-prueba npx enrolamiento webhooks probar --url http://localhost:3000
+```
+
+Si su receptor lee el secreto de un `.env`, pruebe con ese mismo archivo:
+
+```sh
+npx enrolamiento --env-file .env webhooks probar --url http://localhost:3000
 ```
 
 ```text
@@ -363,7 +373,7 @@ imitan la descarga de la API: uno es la API y el otro el almacenamiento del arch
 camino completo: el aviso, el pedido de la URL y la descarga del `.zip`.
 
 ```sh
-node --env-file=.env node_modules/enrolamiento/dist/cli.js webhooks enviar certificacion.finalizada --url http://localhost:3000/webhooks
+npx enrolamiento --env-file .env webhooks enviar certificacion.finalizada --url http://localhost:3000/webhooks
 ```
 
 ```text
@@ -400,17 +410,20 @@ Listo: su receptor aceptó el aviso y descargó el respaldo.
 **Por qué el secreto no va en una opción.** El secreto se lee solo de `ENROLAMIENTO_WEBHOOK_SECRETO`, con el mismo
 valor con el que corre su receptor; para probar puede ser cualquier texto. `--secreto` se rechaza: lo que se
 escribe en la línea de comandos queda en el historial de la consola, en la lista de procesos de la máquina y en el
-registro de su integración continua. `node --env-file=.env` lo toma del mismo `.env` que usa su receptor.
+registro de su integración continua. `--env-file .env` lo toma del mismo `.env` que usa su receptor.
 
 ### Comprobar la configuración
 
 ```sh
-node --env-file=.env node_modules/enrolamiento/dist/cli.js doctor
+npx enrolamiento --env-file .env doctor
 ```
 
 `doctor` revisa la versión de Node, que estén `ENROLAMIENTO_USUARIO` y `ENROLAMIENTO_APIKEY`, que la API los
 acepte (con una lectura de su cuenta, sin RUT ni `ambiente`), que el reloj no difiera más de lo que toleran los
-webhooks y la forma de `ENROLAMIENTO_WEBHOOK_SECRETO`. Sale con 1 si algo falla.
+webhooks y la forma de `ENROLAMIENTO_WEBHOOK_SECRETO`. Sale con 1 si algo falla. Si faltan las credenciales, dice
+dónde están (**Mi cuenta › API**) y cómo cargarlas con `--env-file .env`.
+
+Un comando mal escrito sugiere el parecido: `enrolamiento doctr` responde `¿Quiso decir «doctor»?`.
 
 Ningún comando imprime una credencial, y un mensaje de uso tampoco repite lo que usted escribió: un secreto pegado
 en el lugar equivocado no termina en la consola ni en el registro de su integración continua.
