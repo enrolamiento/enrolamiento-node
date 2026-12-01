@@ -9,6 +9,7 @@ npm run typecheck         # tipos del código, de las pruebas y de los scripts
 npm run test:smoke        # cada método contra Prism, que sirve el contrato de ejemplo
 npm run test:package      # el paquete empaquetado y los bloques de código de README.md y docs/*.md
 npm run check:package     # publint --strict y attw --profile esm-only
+ENROLAMIENTO_VECTORES=../sdk-conformance/vectors npm run test:conformance  # vectores de enrolamiento/sdk-conformance
 npm run contract:pull     # baja el contrato publicado a contract/openapi.json
 npm run generate          # regenera src/generated y los ejemplos del humo desde el contrato
 npm run respaldo:armar    # rearma assets/respaldo-de-ejemplo.zip, el respaldo que entrega `webhooks enviar`

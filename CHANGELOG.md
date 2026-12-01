@@ -4,6 +4,14 @@ Todos los cambios relevantes de este paquete se anotan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones siguen
 [Versionado Semántico](https://semver.org/lang/es/).
 
+## Sin publicar
+
+### Repositorio
+
+- El SDK pasa los vectores de conformidad `vectors-v1` de
+  [enrolamiento/sdk-conformance](https://github.com/enrolamiento/sdk-conformance), los mismos que correrán los
+  demás SDK oficiales; la CI los corre en cada cambio (`npm run test:conformance`). No cambia el paquete.
+
 ## 0.6.1 - 2026-12-02
 
 ### Cambiado
