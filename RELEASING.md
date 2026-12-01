@@ -1,0 +1,21 @@
+# Publicar una versión
+
+Para quien mantiene el SDK. Cómo se trabaja en el repositorio está en [CONTRIBUTING.md](CONTRIBUTING.md).
+
+1. Suba `version` en `package.json` y `src/version.ts` (una prueba exige que coincidan) y agregue su entrada en
+   `CHANGELOG.md`.
+2. Si cambió `assets/respaldo-de-ejemplo.zip`, valide el respaldo de ejemplo con el procedimiento interno de respaldos
+   antes de etiquetar, con el bloque `respaldo` del aviso como lo esperado: tiene que pasar todas las reglas, con
+   solo el aviso de que los XML no traen firma. Es un paso manual, a propósito: ese procedimiento no es parte de
+   este repositorio, y las pruebas de aquí cubren solo una parte de sus reglas. Si falla, todavía no hay nada
+   etiquetado.
+3. Con la integración continua en verde sobre `main`, etiquete el commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+4. El flujo `Release` vuelve a correr todas las pruebas y deja la versión **en espera** en npm, con
+   `npm stage publish`. No usa ningún token: se autentica con la publicación de confianza de npm (OIDC),
+   configurada en npmjs.com para este repositorio y para el archivo `release.yml`. Renombrar ese archivo la rompe.
+5. Un mantenedor la aprueba con su segundo factor en npmjs.com, en la página del paquete, pestaña
+   **Staged Packages**. Hasta entonces la versión no existe para quien instala. La publicación de confianza no
+   tiene permiso para `npm publish` directo: el flujo solo no puede poner una versión frente a los usuarios.
+6. Después de dejarla en espera, el mismo flujo crea un **borrador** de GitHub Release titulado con la etiqueta y
+   con la sección de esa versión del `CHANGELOG.md` como notas (`node scripts/notas-de-version.mjs X.Y.Z`). Al
+   aprobar en npm, publique el borrador de GitHub Release.

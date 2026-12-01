@@ -17,6 +17,12 @@ Todos los cambios relevantes de este paquete se anotan aquí. El formato sigue
 - Un comando mal escrito sugiere el más parecido: `enrolamiento doctr` responde `¿Quiso decir «doctor»?`. Como
   hasta ahora, lo escrito se repite solo si tiene forma de nombre de comando.
 
+### Cambiado
+
+- El README es corto: instalación, primera llamada (`certificaciones.v1.stats`), `ambiente`, errores, un receptor
+  de webhooks y el CLI. La referencia completa pasó a `docs/` en el repositorio (errores y reintentos, webhooks,
+  línea de comandos y uso avanzado), y lo del mantenedor a `CONTRIBUTING.md` y `RELEASING.md`.
+
 ## 0.4.1 - 2026-11-30
 
 ### Corregido
