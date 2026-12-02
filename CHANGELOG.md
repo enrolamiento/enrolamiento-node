@@ -4,6 +4,15 @@ Todos los cambios relevantes de este paquete se anotan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones siguen
 [Versionado Semántico](https://semver.org/lang/es/).
 
+## 0.6.1 - 2026-12-02
+
+### Cambiado
+
+- «Soporte» en el README: las dudas de integración van a las
+  [Discussions](https://github.com/orgs/enrolamiento/discussions) de la organización y los errores del SDK a un issue,
+  con un formulario que pide la versión del SDK, la de Node, la operación y el código de error. Lo de la cuenta sigue
+  en soporte@enrolamiento.cl y las vulnerabilidades se reportan en privado. El código no cambia.
+
 ## 0.6.0 - 2026-12-02
 
 ### Agregado
