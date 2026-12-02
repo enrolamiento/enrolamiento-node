@@ -98,7 +98,10 @@ test('npm no corrige nada del package.json al publicar', () => {
   // `--dry-run` arma la publicación sin enviarla. Lo que npm corrija ahí es lo que el registro anotaría distinto.
   const corrida = spawnSync('npm', ['publish', '--dry-run', '--ignore-scripts'], { encoding: 'utf8' });
   expect(corrida.stderr).not.toMatch(/auto-corrected|errors corrected|was invalid/);
-  expect(corrida.status).toBe(0);
+  // Entre una versión publicada y la siguiente, el dry-run consulta el registro y termina con ese error. Las
+  // correcciones de npm se revisan antes, así que la prueba sigue valiendo; cualquier otro error falla.
+  const yaPublicada = /You cannot publish over the previously published versions/.test(corrida.stderr);
+  expect(corrida.status === 0 || yaPublicada, corrida.stderr.split('\n').filter((l) => /npm error/.test(l)).join('\n')).toBe(true);
 }, 60000);
 
 test('sin dependencias de runtime', () => {
