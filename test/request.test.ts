@@ -656,6 +656,136 @@ describe('respuesta', () => {
   });
 });
 
+describe('un 2xx que no es JSON (GUIDELINES §5)', () => {
+  const NO_JSON_2XX =
+    'La API respondió con éxito (status 2xx), pero con un cuerpo que no es JSON. La operación pudo realizarse: verifique su resultado antes de repetirla, porque repetirla podría hacerla dos veces (por ejemplo, timbrar folios otra vez). El SDK no la reintenta. La respuesta completa está en el error.';
+  const CAF_PARAMS = { rut: '1-9', tipoDocumento: 33, cantidad: 10, ambiente: 0, Data: 'cert', Contrasenna: 'pw' };
+
+  /** Pide `caf_v1_descargar` contra un 2xx con `cuerpo` y devuelve lo que resolvió o lo que lanzó. */
+  async function descargar(
+    cuerpo: BodyInit | null,
+    status = 200,
+    cabeceras: Record<string, string> = {},
+  ): Promise<{ datos?: unknown; error?: unknown; llamadas: number }> {
+    const f = fetchFalso(() => new Response(cuerpo, { status, headers: cabeceras }));
+    const resultado = await cliente(f)
+      .pedir(CAF_DESCARGAR, CAF_PARAMS)
+      .then(
+        (datos: unknown) => ({ datos }),
+        (error: unknown) => ({ error }),
+      );
+    return { ...resultado, llamadas: f.fn.mock.calls.length };
+  }
+
+  test('un 200 HTML en caf_v1_descargar lanza ErrorDeApi de la clase base, con el cuerpo intacto', async () => {
+    const cuerpo = '<html><body>Request Rejected</body></html>';
+    const { error, llamadas } = await descargar(cuerpo, 200, { 'Content-Type': 'text/html' });
+    expect(error).toBeInstanceOf(ErrorDeApi);
+    expect(Object.getPrototypeOf(error)).toBe(ErrorDeApi.prototype);
+    expect(error).toMatchObject({
+      name: 'ErrorDeApi',
+      operacion: 'caf_v1_descargar',
+      status: 200,
+      codigo: null,
+      subcodigo: null,
+      reintentable: null,
+      mensaje: NO_JSON_2XX,
+      cuerpo,
+    });
+    expect((error as ErrorDeApi).cabeceras.get('Content-Type')).toBe('text/html');
+    expect(llamadas).toBe(1);
+  });
+
+  test('un 200 con JSON cortado lanza lo mismo', async () => {
+    const { error } = await descargar('{"a":');
+    expect(error).toBeInstanceOf(ErrorDeApi);
+    expect(error).toMatchObject({ name: 'ErrorDeApi', status: 200, codigo: null, reintentable: null, mensaje: NO_JSON_2XX, cuerpo: '{"a":' });
+  });
+
+  test('el status del error es el 2xx recibido', async () => {
+    const { error } = await descargar('ok', 201);
+    expect(error).toMatchObject({ name: 'ErrorDeApi', status: 201, mensaje: NO_JSON_2XX, cuerpo: 'ok' });
+  });
+
+  test.each([
+    ['"texto"', 'texto'],
+    ['true', true],
+    ['null', null],
+    ['42', 42],
+    [' \r\n\t{"a":[1,{"b":null}]}\n ', { a: [1, { b: null }] }],
+  ])('un JSON completo es éxito: %j', async (cuerpo, esperado) => {
+    const { datos, error } = await descargar(cuerpo);
+    expect(error).toBeUndefined();
+    expect(datos).toEqual(esperado);
+  });
+
+  test.each(['', '  \n', '﻿', '﻿ \t\r\n'])('un cuerpo vacío, en blanco o con solo un BOM es «sin datos»: %j', async (cuerpo) => {
+    const { datos, error } = await descargar(cuerpo);
+    expect(error).toBeUndefined();
+    expect(datos).toBeUndefined();
+  });
+
+  test('un 204 sin cuerpo es «sin datos»', async () => {
+    const { datos, error } = await descargar(null, 204);
+    expect(error).toBeUndefined();
+    expect(datos).toBeUndefined();
+  });
+
+  test('un BOM al comienzo se ignora: el JSON se lee igual que sin él', async () => {
+    const { datos } = await descargar('﻿{"folios":[1,2]}');
+    expect(datos).toEqual({ folios: [1, 2] });
+  });
+
+  test.each([
+    // Solo se ignora un BOM, y U+00A0, NUL y U+2003 no son blanco de JSON.
+    '﻿﻿{}',
+    ' {}',
+    '{} ',
+    ' ',
+    '\0',
+    ' ',
+    '{} {}',
+    'texto',
+  ])('%j no es JSON: lanza ErrorDeApi con el cuerpo completo, BOM incluido', async (cuerpo) => {
+    const { error } = await descargar(cuerpo);
+    expect(error).toBeInstanceOf(ErrorDeApi);
+    expect(error).toMatchObject({ name: 'ErrorDeApi', status: 200, mensaje: NO_JSON_2XX, cuerpo });
+  });
+
+  test('el cuerpo de un error conserva su BOM', async () => {
+    const { error } = await descargar('﻿<html></html>');
+    expect((error as ErrorDeApi).cuerpo).toBe('﻿<html></html>');
+    const f = fetchFalso(() => new Response('﻿UKN:falló', { status: 500, headers: { 'X-Codigo-Error': 'UKN' } }));
+    const deError: unknown = await cliente(f).pedir(operacion(), {}, { maxReintentos: 0 }).catch((e: unknown) => e);
+    expect(deError).toMatchObject({ codigo: 'UKN', cuerpo: '﻿UKN:falló' });
+  });
+
+  test('un byte que no es UTF-8 válido se lee como U+FFFD', async () => {
+    const ok = await descargar(new Uint8Array([0x22, 0x61, 0xff, 0x22]));
+    expect(ok.datos).toBe('a�');
+    const { error } = await descargar(new Uint8Array([0x3c, 0xff, 0x3e]));
+    expect(error).toMatchObject({ name: 'ErrorDeApi', cuerpo: '<�>' });
+  });
+
+  test('un documento de 64 niveles de anidación se lee', async () => {
+    const cuerpo = `${'['.repeat(64)}${']'.repeat(64)}`;
+    const { datos } = await descargar(cuerpo);
+    expect(JSON.stringify(datos)).toBe(cuerpo);
+  });
+
+  test('nunca se reintenta, aunque el status esté en la lista automática de una operación idempotente', async () => {
+    vi.useFakeTimers();
+    const op = operacion({ idempotente: true, reintentable: { automatico: ['200'], manual: [], nunca: [] } });
+    const f = fetchFalso(() => new Response('<html></html>', { status: 200, headers: { 'X-Reintentable': 'si', 'Retry-After': '0' } }));
+    const resultado = cliente(f, { maxReintentos: 10 })
+      .pedir(op, {})
+      .catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(120000);
+    await expect(resultado).resolves.toMatchObject({ name: 'ErrorDeApi', status: 200, mensaje: NO_JSON_2XX });
+    expect(f.fn).toHaveBeenCalledOnce();
+  });
+});
+
 describe('reintentos', () => {
   const CONSULTAR = operacion({
     id: 'empresas_v1_consultar',

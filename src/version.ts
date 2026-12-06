@@ -1,2 +1,2 @@
 /** Versión del paquete; coincide con la de package.json. */
-export const VERSION: string = '0.6.1';
+export const VERSION: string = '0.7.0';

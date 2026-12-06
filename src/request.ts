@@ -1,5 +1,12 @@
 import { Buffer } from 'node:buffer';
-import { EnrolamientoError, ErrorDeApi, ErrorDeConexion, ErrorDeConfiguracion, errorDeRespuesta } from './errors.js';
+import {
+  EnrolamientoError,
+  ErrorDeApi,
+  ErrorDeConexion,
+  ErrorDeConfiguracion,
+  errorDeCuerpoNoJson,
+  errorDeRespuesta,
+} from './errors.js';
 import { decidirReintento } from './retry.js';
 import { VERSION } from './version.js';
 
@@ -121,8 +128,16 @@ const ESPERA_MAXIMA_MS = 30000;
 const NOMBRE_DE_CABECERA = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 /** Lo que no va en el valor de una cabecera: controles (CR, LF, NUL…), DEL y lo que está sobre U+00FF. */
 const FUERA_DE_CABECERA = /[^\t\x20-\x7e\x80-\xff]/;
+/** Un texto vacío o con solo el blanco de JSON: espacio, `\t`, `\n` y `\r`. */
+const SOLO_BLANCO_DE_JSON = /^[ \t\n\r]*$/;
 /** Los hosts a los que `urlBase` puede llegar por `http:`: solo la máquina local. */
 const HOSTS_LOCALES = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** Una respuesta 2xx con su cuerpo leído como texto, todavía sin interpretar. */
+interface RespuestaLeida {
+  respuesta: Response;
+  texto: string;
+}
 
 /** Envía una operación con sus parámetros. Es lo que `recursos()` recibe para armar los métodos del cliente. */
 export type Pedir = <T>(
@@ -180,8 +195,9 @@ class Nucleo {
     }
     const signal = opciones.signal ?? undefined;
     for (let intento = 1; ; intento++) {
+      let leida: RespuestaLeida;
       try {
-        return await this.#intentar<T>(op, pedido, opciones);
+        leida = await this.#intentar(op, pedido, opciones);
       } catch (error) {
         // Lo que canceló el llamador no se repite, aunque la operación sea idempotente.
         if (signal?.aborted) throw error;
@@ -190,7 +206,12 @@ class Nucleo {
         const { reintentar, esperaMs } = decidirReintento(op, error, intento, { maxReintentos, esperaMaximaMs });
         if (!reintentar) throw error;
         await esperar(op, esperaMs, signal);
+        continue;
       }
+      // Fuera del `try` de los reintentos: un 2xx que no es JSON se lanza sin pasar por `decidirReintento`. La
+      // operación pudo realizarse (`caf_v1_descargar` pudo timbrar folios) y nunca se repite.
+      const { respuesta, texto } = leida;
+      return { datos: leerDatos(op, respuesta, texto) as T, respuesta };
     }
   }
 
@@ -297,8 +318,11 @@ class Nucleo {
     return this.#autorizacion;
   }
 
-  /** Un intento: envía el pedido y lee la respuesta. El tiempo de espera cubre también la lectura del cuerpo. */
-  async #intentar<T>(op: Operacion, pedido: PedidoArmado, opciones: OpcionesDePedido): Promise<DatosYRespuesta<T>> {
+  /**
+   * Un intento: envía el pedido y lee la respuesta. El tiempo de espera cubre también la lectura del cuerpo. Lanza el
+   * error de una respuesta que no es 2xx; una 2xx la devuelve con su cuerpo como texto, sin interpretarlo.
+   */
+  async #intentar(op: Operacion, pedido: PedidoArmado, opciones: OpcionesDePedido): Promise<RespuestaLeida> {
     const { timeoutMs } = pedido;
     const controlador = new AbortController();
     let vencido = false;
@@ -311,7 +335,7 @@ class Nucleo {
 
     try {
       let respuesta: Response;
-      let texto: string;
+      let bytes: ArrayBuffer;
       try {
         respuesta = await enviar(pedido.url, {
           method: pedido.metodo,
@@ -319,12 +343,15 @@ class Nucleo {
           body: pedido.cuerpo,
           signal,
         });
-        texto = await respuesta.text();
+        bytes = await respuesta.arrayBuffer();
       } catch (causa) {
         throw new ErrorDeConexion(op.id, { tiempoAgotado: vencido, causa });
       }
+      // `Response.text()` quita el BOM del comienzo; el error tiene que conservar el cuerpo completo. Un byte que no
+      // es UTF-8 válido se lee como U+FFFD.
+      const texto = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
       if (!respuesta.ok) throw errorDeRespuesta(op.id, respuesta.status, respuesta.headers, texto);
-      return { datos: leerDatos(texto) as T, respuesta };
+      return { respuesta, texto };
     } finally {
       clearTimeout(temporizador);
     }
@@ -513,12 +540,18 @@ function describir(valor: unknown): string {
   return typeof valor;
 }
 
-/** El cuerpo de una respuesta 2xx: JSON si lo es, el texto si no, `undefined` si viene vacío. */
-function leerDatos(texto: string): unknown {
-  if (texto === '') return undefined;
+/**
+ * El cuerpo de una respuesta 2xx (sdk-conformance, GUIDELINES §5 «Un 2xx que no es JSON»). Sin un BOM del comienzo,
+ * uno solo, y sin el blanco de JSON (espacio, `\t`, `\n`, `\r`), vacío es «sin datos»: `undefined`. Si no, el cuerpo
+ * sin ese BOM tiene que ser exactamente un valor JSON, también un escalar (`"texto"`, `true`, `42`, `null`); si no lo
+ * es, lanza `errorDeCuerpoNoJson` con el cuerpo completo, BOM incluido.
+ */
+function leerDatos(op: Operacion, respuesta: Response, texto: string): unknown {
+  const sinBom = texto.startsWith('\uFEFF') ? texto.slice(1) : texto;
+  if (SOLO_BLANCO_DE_JSON.test(sinBom)) return undefined;
   try {
-    return JSON.parse(texto);
+    return JSON.parse(sinBom);
   } catch {
-    return texto;
+    throw errorDeCuerpoNoJson(op.id, respuesta.status, respuesta.headers, texto);
   }
 }

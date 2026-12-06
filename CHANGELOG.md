@@ -4,7 +4,35 @@ Todos los cambios relevantes de este paquete se anotan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones siguen
 [Versionado Semántico](https://semver.org/lang/es/).
 
-## Sin publicar
+## 0.7.0 - Sin publicar
+
+### Cambiado
+
+- **Un 2xx cuyo cuerpo no es JSON pasa de éxito a error.** Hasta la 0.6.1, el método resolvía con el texto del
+  cuerpo: la página HTML de un firewall o de un proxy llegada con status 200 se entregaba como si fueran los datos,
+  por ejemplo en lugar de un CAF. Ahora lanza `ErrorDeApi`, la clase base (`name` igual a `'ErrorDeApi'`), con el
+  `status` 2xx recibido, `codigo`, `subcodigo` y `reintentable` en `null`, y la respuesta completa en `cabeceras` y
+  `cuerpo`. Nunca se reintenta, en ninguna operación: la operación pudo realizarse. Un JSON escalar (`"texto"`,
+  `true`, `42`, `null`) sigue siendo éxito. Un cuerpo vacío o con solo un BOM sigue resolviendo con `undefined`, y
+  ahora también uno con solo blanco de JSON (espacio, `\t`, `\n`, `\r`), que antes resolvía con ese texto. Se
+  ignora un BOM al comienzo, uno solo.
+- **`mensaje` nunca trae HTML.** Si el texto que iba a quedar en `mensaje` es HTML o XML, en su lugar va un texto
+  fijo: `El mensaje del error viene en HTML y no se muestra aquí; la respuesta completa está en el error.` si la API
+  lo escribió (con código, o en el `Message` de `ErrorDeFramework`), y `La API respondió con una página HTML y no con
+  un error de la API; puede venir de un intermediario, como un firewall o un proxy.` en un `ErrorDeNegocio` sin
+  código. El 409 sin código y el 401 usan su texto por omisión de siempre, y el 504 sin código no cambia. El HTML
+  sigue entero en `cuerpo`.
+- **La clasificación de errores recorta otro blanco.** En `X-Codigo-Error`, en `X-Reintentable`, en el cuerpo y en
+  la revisión de un mensaje vacío, el blanco es ahora el espacio, `\t`, `\n`, `\r`, `\v`, `\f`, NUL, U+00A0 y el
+  BOM, y ningún otro carácter. Antes era el `trim()` de JavaScript: NUL no se recortaba, y U+2003, U+2028 y los demás
+  espacios de Unicode sí. Un cuerpo de solo U+2003, por ejemplo, ya no da el mensaje por omisión: es el mensaje.
+- **El cuerpo de la respuesta se lee con su BOM.** `cuerpo` conserva un BOM al comienzo, que antes se perdía. En un
+  error, un cuerpo que empieza con BOM ya no se lee como `CODIGO:…` ni como JSON con `Message`; en un 2xx, el BOM
+  se ignora como antes.
+
+Las reglas son las de la sección 5 de las pautas de
+[enrolamiento/sdk-conformance](https://github.com/enrolamiento/sdk-conformance/blob/main/GUIDELINES.md), las mismas
+para todos los SDK oficiales.
 
 ### Repositorio
 

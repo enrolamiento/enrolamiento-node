@@ -43,7 +43,10 @@ export interface DatosDeErrorDeApi {
 
 const GUIA_DE_ERRORES = 'https://developers.enrolamiento.cl/docs/errores-y-reintentos/';
 
-/** La API respondió con un status que no es 2xx. Las subclases dicen de qué familia es. */
+/**
+ * La API respondió con un status que no es 2xx. Las subclases dicen de qué familia es. La clase base, sin subclase, es
+ * además un 2xx cuyo cuerpo no es JSON: entonces `status` es el 2xx y `codigo` es `null`.
+ */
 export class ErrorDeApi extends EnrolamientoError {
   override name = 'ErrorDeApi';
   readonly status: number;
@@ -112,19 +115,52 @@ export class ErrorDeNegocio extends ErrorDeApi {
 const CODIGO = /^([A-Z][A-Z0-9_]*):(.*)$/s;
 
 /**
+ * Blanco de la clasificación (sdk-conformance, GUIDELINES §5 «HTML»): espacio, `\t`, `\n`, `\r`, `\v`, `\f`, NUL,
+ * U+00A0 y el BOM, y ningún otro. No es el `trim()` de JavaScript, que quita también U+2003 y otros.
+ */
+const BLANCO = new Set([' ', '\t', '\n', '\r', '\v', '\f', '\0', ' ', '﻿']);
+
+/**
+ * Marcado HTML o XML, copiado de `MARCADO` en enrolamiento-php (`ClasificadorDeErrores.php`): al comienzo, tras
+ * blanco opcional (el de `BLANCO`), `<!doctype`, `<?xml` o la etiqueta `html`, `head` o `body`; o la etiqueta `html` o
+ * `body` en cualquier parte. La etiqueta termina en un espacio ASCII (el `\s` de PCRE sin `u`: espacio, `\t`, `\n`,
+ * `\v`, `\f`, `\r`), `>`, `/` o el fin del texto. Clases explícitas, sin `\s` y sin la bandera `u`: así `i` solo
+ * iguala letras ASCII. Sin `m`, `^` y `$` son el comienzo y el fin del texto.
+ */
+const MARCADO =
+  /^[ \t\n\r\x00\x0B\x0C ﻿]*<(?:!doctype|\?xml|(?:html|head|body)(?=[ \t\n\x0B\x0C\r>\/]|$))|<(?:html|body)(?=[ \t\n\x0B\x0C\r>\/]|$)/i;
+
+const MENSAJE_SIN_TEXTO = 'La API respondió con un error sin mensaje.';
+/** Para un HTML que la API sí escribió: con código, o en el `Message` del framework. */
+const MENSAJE_HTML = 'El mensaje del error viene en HTML y no se muestra aquí; la respuesta completa está en el error.';
+/** Para un HTML sin código: la página no la escribió la API. */
+const MENSAJE_HTML_DE_INTERMEDIARIO =
+  'La API respondió con una página HTML y no con un error de la API; puede venir de un intermediario, como un firewall o un proxy.';
+/** Para un 2xx cuyo cuerpo no es JSON. */
+const MENSAJE_2XX_NO_JSON =
+  'La API respondió con éxito (status 2xx), pero con un cuerpo que no es JSON. La operación pudo realizarse: ' +
+  'verifique su resultado antes de repetirla, porque repetirla podría hacerla dos veces (por ejemplo, timbrar folios ' +
+  'otra vez). El SDK no la reintenta. La respuesta completa está en el error.';
+
+/**
  * Clasifica una respuesta de error de la API en su familia, en el orden de la guía
  * «Errores y reintentos», sección «Cómo leer un error». Nunca lanza.
+ *
+ * Un mensaje en HTML (la página de un WAF o de un proxy) nunca queda como `mensaje`: se usa un texto fijo. El cuerpo
+ * completo sigue en `cuerpo`.
  */
 export function errorDeRespuesta(operacion: string, status: number, cabeceras: Headers, cuerpo: string): ErrorDeApi {
-  const codigoEnCabecera = cabeceras.get('X-Codigo-Error')?.trim() || null;
+  const codigoEnCabecera = recortar(cabeceras.get('X-Codigo-Error') ?? '') || null;
   const comun = { operacion, status, cabeceras, cuerpo, codigo: null, subcodigo: null, reintentable: null };
-  const texto = cuerpo.trim();
+  const texto = recortar(cuerpo);
 
   if (status === 409 && codigoEnCabecera === null) {
-    return new ErrorDeLimite({ ...comun, mensaje: texto || 'Se excedió el número de pedidos permitido.' });
+    const porOmision = 'Se excedió el número de pedidos permitido.';
+    return new ErrorDeLimite({ ...comun, mensaje: legible(texto, porOmision, porOmision) });
   }
   if (status === 401) {
-    const mensaje = mensajeNoVacio(mensajeDeFramework(cuerpo) ?? texto, 'La API rechazó las credenciales.');
+    const porOmision = 'La API rechazó las credenciales.';
+    const mensaje = legible(mensajeDeFramework(cuerpo) ?? texto, porOmision, porOmision);
     return new ErrorDeAutenticacion({ ...comun, mensaje });
   }
   if (status === 504 && codigoEnCabecera === null) {
@@ -137,18 +173,64 @@ export function errorDeRespuesta(operacion: string, status: number, cabeceras: H
     const reintentable = leerReintentable(cabeceras.get('X-Reintentable'));
     const resto = cuerpo.startsWith(`${codigoEnCabecera}:`) ? cuerpo.slice(codigoEnCabecera.length + 1) : null;
     const { subcodigo, mensaje } = resto === null ? { subcodigo: null, mensaje: cuerpo } : separarSubcodigo(resto);
-    return new ErrorDeNegocio({ ...comun, codigo: codigoEnCabecera, subcodigo, reintentable, mensaje: mensajeNoVacio(mensaje) });
+    return new ErrorDeNegocio({
+      ...comun,
+      codigo: codigoEnCabecera,
+      subcodigo,
+      reintentable,
+      mensaje: legible(mensaje, MENSAJE_SIN_TEXTO, MENSAJE_HTML),
+    });
   }
   const mensajeFramework = mensajeDeFramework(cuerpo);
   if (mensajeFramework !== null) {
-    return new ErrorDeFramework({ ...comun, mensaje: mensajeNoVacio(mensajeFramework) });
+    return new ErrorDeFramework({ ...comun, mensaje: legible(mensajeFramework, MENSAJE_SIN_TEXTO, MENSAJE_HTML) });
   }
   const conCodigo = CODIGO.exec(cuerpo);
   if (conCodigo) {
     const { subcodigo, mensaje } = separarSubcodigo(conCodigo[2]!);
-    return new ErrorDeNegocio({ ...comun, codigo: conCodigo[1]!, subcodigo, mensaje: mensajeNoVacio(mensaje) });
+    return new ErrorDeNegocio({
+      ...comun,
+      codigo: conCodigo[1]!,
+      subcodigo,
+      mensaje: legible(mensaje, MENSAJE_SIN_TEXTO, MENSAJE_HTML),
+    });
   }
-  return new ErrorDeNegocio({ ...comun, mensaje: mensajeNoVacio(cuerpo) });
+  return new ErrorDeNegocio({ ...comun, mensaje: legible(cuerpo, MENSAJE_SIN_TEXTO, MENSAJE_HTML_DE_INTERMEDIARIO) });
+}
+
+/**
+ * Un 2xx cuyo cuerpo no es JSON: la clase base `ErrorDeApi`, con el status recibido, sin código ni `reintentable`, y
+ * la respuesta completa en `cabeceras` y `cuerpo`. El SDK nunca lo reintenta: la operación pudo realizarse.
+ */
+export function errorDeCuerpoNoJson(operacion: string, status: number, cabeceras: Headers, cuerpo: string): ErrorDeApi {
+  return new ErrorDeApi({
+    operacion,
+    status,
+    codigo: null,
+    subcodigo: null,
+    mensaje: MENSAJE_2XX_NO_JSON,
+    reintentable: null,
+    cabeceras,
+    cuerpo,
+  });
+}
+
+/**
+ * `true` si `texto` es HTML o XML según GUIDELINES §5 «HTML»: empieza, tras blanco, con `<!doctype`, `<?xml` o la
+ * etiqueta `html`, `head` o `body`, o tiene la etiqueta `html` o `body` en cualquier parte. Interna: el punto de
+ * entrada del paquete no la exporta.
+ */
+export function esMarcado(texto: string): boolean {
+  return MARCADO.test(texto);
+}
+
+/** `texto` sin el blanco de `BLANCO` al comienzo ni al final. */
+function recortar(texto: string): string {
+  let inicio = 0;
+  let fin = texto.length;
+  while (inicio < fin && BLANCO.has(texto[inicio]!)) inicio++;
+  while (fin > inicio && BLANCO.has(texto[fin - 1]!)) fin--;
+  return texto.slice(inicio, fin);
 }
 
 /** `SUBCODIGO:mensaje` → los dos; cualquier otro texto es mensaje sin subcódigo. */
@@ -159,7 +241,7 @@ function separarSubcodigo(resto: string): { subcodigo: string | null; mensaje: s
 
 /** El `Message` de un cuerpo JSON del framework, o `null` si el cuerpo no es un objeto JSON con `Message` de texto. */
 function mensajeDeFramework(cuerpo: string): string | null {
-  if (!cuerpo.trimStart().startsWith('{')) return null;
+  if (!recortar(cuerpo).startsWith('{')) return null;
   try {
     const json: unknown = JSON.parse(cuerpo);
     if (typeof json === 'object' && json !== null && 'Message' in json && typeof json.Message === 'string') {
@@ -172,13 +254,17 @@ function mensajeDeFramework(cuerpo: string): string | null {
 }
 
 function leerReintentable(valor: string | null): Reintentable | null {
-  const v = valor?.trim().toLowerCase();
+  const v = recortar(valor ?? '').toLowerCase();
   return v === 'si' || v === 'no' || v === 'desconocido' ? v : null;
 }
 
-/** `mensaje`, o `porOmision` si está vacío o en blanco: `mensaje` nunca queda vacío. */
-function mensajeNoVacio(mensaje: string, porOmision = 'La API respondió con un error sin mensaje.'): string {
-  return mensaje.trim() === '' ? porOmision : mensaje;
+/**
+ * `mensaje`, o `porOmision` si está vacío o en blanco, o `siEsHtml` si es HTML o XML: `mensaje` nunca queda vacío ni
+ * trae la página de un WAF o de un proxy.
+ */
+function legible(mensaje: string, porOmision: string, siEsHtml: string): string {
+  if (recortar(mensaje) === '') return porOmision;
+  return esMarcado(mensaje) ? siEsHtml : mensaje;
 }
 
 /**

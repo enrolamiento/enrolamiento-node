@@ -25,6 +25,35 @@ error hereda además de `ErrorDeApi`, con `status`, `codigo`, `subcodigo`, `mens
 | `ErrorDeConfiguracion` | El SDK no pudo armar el pedido (faltan credenciales o un parámetro, falta `ambiente` o no es 0 ni 1, una clave que la operación no recibe, una opción fuera de rango) y no llamó a la API. También si falta el secreto de los webhooks. |
 | `ErrorDeFirma` | Un webhook no pasó la verificación. |
 
+### Un 2xx que no es JSON
+
+El cuerpo de un 2xx tiene que ser JSON. Si no lo es (la página HTML de un firewall o de un proxy que llegó con status
+200, o un JSON cortado), el SDK lanza `ErrorDeApi`, la clase base y no una subclase, con `name` igual a
+`'ErrorDeApi'`, el `status` 2xx recibido, `codigo`, `subcodigo` y `reintentable` en `null`, y la respuesta completa en
+`cabeceras` y `cuerpo`. La operación pudo realizarse (`caf.descargar` pudo timbrar folios): verifique su resultado
+antes de repetirla. El SDK **nunca** lo reintenta, en ninguna operación: envía un solo pedido y lanza el error.
+
+- Un valor JSON escalar es éxito: `"texto"`, `true`, `42` y `null` se devuelven tal cual.
+- Un cuerpo vacío, con solo blanco de JSON (espacio, `\t`, `\n`, `\r`) o con solo un BOM es «sin datos»: el método
+  resuelve con `undefined`.
+- Se ignora un BOM al comienzo, uno solo. U+00A0, NUL o U+2003 antes del JSON lo vuelven un cuerpo que no es JSON.
+- El cuerpo se lee como UTF-8; un byte que no es UTF-8 válido se lee como U+FFFD.
+
+### `mensaje` nunca trae HTML
+
+`mensaje` es para una persona: la página de un firewall o de un proxy no se lee y puede nombrar hosts internos. Si el
+texto que iba a quedar en `mensaje` es HTML o XML, en su lugar va un texto fijo, y el HTML sigue entero en `cuerpo`:
+
+| Caso | `mensaje` |
+|---|---|
+| 409 sin código, 401 y 504 sin código | El texto por omisión de su familia, el de siempre. |
+| Con código, o en el `Message` de `ErrorDeFramework` | `El mensaje del error viene en HTML y no se muestra aquí; la respuesta completa está en el error.` |
+| El resto (`ErrorDeNegocio` sin código) | `La API respondió con una página HTML y no con un error de la API; puede venir de un intermediario, como un firewall o un proxy.` |
+
+Un texto es HTML o XML si, tras blanco, empieza con `<!doctype`, `<?xml` o una etiqueta `html`, `head` o `body`, o si
+tiene una etiqueta `html` o `body` en cualquier parte. La regla completa, igual en todos los SDK oficiales, está en
+la sección 5 de las [pautas de sdk-conformance](https://github.com/enrolamiento/sdk-conformance/blob/main/GUIDELINES.md).
+
 ## Decida por `codigo`
 
 **Decida por `codigo`, nunca por el status HTTP ni por el texto del mensaje.** Los rechazos de negocio llegan casi

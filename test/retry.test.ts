@@ -1,6 +1,6 @@
-import { describe, expect, test } from 'vitest';
-import { ErrorDeConexion, type ErrorDeApi, errorDeRespuesta } from '../src/errors.js';
-import type { Operacion } from '../src/request.js';
+import { describe, expect, test, vi } from 'vitest';
+import { ErrorDeApi, ErrorDeConexion, errorDeRespuesta } from '../src/errors.js';
+import { crearPedir, type Operacion } from '../src/request.js';
 import { OPERACIONES } from '../src/generated/operations.js';
 import { decidirReintento } from '../src/retry.js';
 
@@ -230,5 +230,17 @@ describe('decidirReintento: retroceso, topes y casos que importan', () => {
     for (const e of [conexion(), tiempoAgotadoDeLaApi(), limite(), conCodigo('SII_ERROR_CXN'), conCodigo('X', { 'X-Reintentable': 'si' })]) {
       expect(decidirReintento(CONSULTAR, e, 1, opciones)).toEqual(NO);
     }
+  });
+});
+
+describe('un 2xx que no es JSON nunca se reintenta', () => {
+  test('un 200 HTML en caf_v1_descargar, con los reintentos por omisión, hace un solo llamado a fetch', async () => {
+    const fetch = vi.fn(async () => new Response('<html><body>Request Rejected</body></html>', { status: 200 }));
+    const pedir = crearPedir({ usuario: '77777777-7', apikey: 'clave-de-prueba', fetch: fetch as unknown as typeof globalThis.fetch });
+    const params = { rut: '1-9', tipoDocumento: 33, cantidad: 10, ambiente: 0, Data: 'cert', Contrasenna: 'pw' };
+    const error: unknown = await pedir(OPERACIONES.caf_v1_descargar!, params).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ErrorDeApi);
+    expect(error).toMatchObject({ name: 'ErrorDeApi', status: 200, codigo: null, reintentable: null });
+    expect(fetch).toHaveBeenCalledOnce();
   });
 });

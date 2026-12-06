@@ -10,7 +10,9 @@ import {
   ErrorDeLimite,
   ErrorDeNegocio,
   ErrorDeTiempoAgotado,
+  errorDeCuerpoNoJson,
   errorDeRespuesta,
+  esMarcado,
 } from '../src/errors.js';
 import { OPERACIONES } from '../src/generated/operations.js';
 
@@ -266,5 +268,191 @@ describe('los códigos nuevos de v1/portabilidad/sesiones (contrato 1.19.0)', ()
     expect((e as ErrorDeApi).urlDeAyuda).toBe(`https://developers.enrolamiento.cl/docs/errores-y-reintentos/#error-${codigo}`);
     expect(llamadas).toBe(1);
     expect(OPERACIONES.portabilidad_v1_sesiones!.reintentable.nunca).toContain(codigo);
+  });
+});
+
+// Los tres textos fijos de sdk-conformance, GUIDELINES §5 «Los textos fijos»: exactos, los vectores comparan el texto
+// completo.
+const HTML_CON_MENSAJE =
+  'El mensaje del error viene en HTML y no se muestra aquí; la respuesta completa está en el error.';
+const HTML_DE_INTERMEDIARIO =
+  'La API respondió con una página HTML y no con un error de la API; puede venir de un intermediario, como un firewall o un proxy.';
+const NO_JSON_2XX =
+  'La API respondió con éxito (status 2xx), pero con un cuerpo que no es JSON. La operación pudo realizarse: verifique su resultado antes de repetirla, porque repetirla podría hacerla dos veces (por ejemplo, timbrar folios otra vez). El SDK no la reintenta. La respuesta completa está en el error.';
+const SIN_MENSAJE = 'La API respondió con un error sin mensaje.';
+
+describe('esMarcado: la detección de HTML o XML de GUIDELINES §5 «HTML»', () => {
+  test.each([
+    ['<header>x', false],
+    ['<bodyguard>', false],
+    ['texto <html', true],
+    ['<HTML>', true],
+    ['﻿<!doctype html>', true],
+    [' <!DOCTYPE html>', true],
+    [' <p>', false],
+    [' <html>', true],
+    ['<?xml version="1.0"?>', true],
+    ['<head>', true],
+    ['x <head>', false],
+  ])('%j da %s', (texto, esperado) => {
+    expect(esMarcado(texto)).toBe(esperado);
+  });
+
+  test.each([
+    // Blanco al comienzo: ASCII, NUL, U+00A0 y el BOM.
+    [' <!doctype html>', true],
+    ['\0\t\n\r\v\f <head>', true],
+    ['﻿  <?XML version="1.0"?>', true],
+    // U+2003 no es blanco: tras él no decide el comienzo, decide «html o body en cualquier parte».
+    [' <html>', true],
+    [' <head><title>x</title></head>', false],
+    [' <!doctype html>', false],
+    // La etiqueta termina en un espacio ASCII, `>`, `/` o el fin del texto.
+    ['<body/>', true],
+    ['<html lang="es">', true],
+    ['x<body\v>', true],
+    ['x<body\f>', true],
+    ['<html', true],
+    ['x <BODY', true],
+    // Un espacio que no es ASCII, o un NUL, después del nombre no cierra la etiqueta.
+    ['x <html >', false],
+    ['x <body >', false],
+    ['x <html\0>', false],
+    ['x <htmlx>', false],
+    // Las mayúsculas no importan, solo en ASCII: las letras de ancho completo no son la etiqueta.
+    ['x <BOdY>', true],
+    ['x <ｈｔｍｌ>', false],
+    ['', false],
+    ['texto plano', false],
+  ])('%j da %s', (texto, esperado) => {
+    expect(esMarcado(texto)).toBe(esperado);
+  });
+
+  test('es lineal con mucho blanco antes de un texto que no es marcado', () => {
+    const texto = `${'  ﻿'.repeat(100000)}x`;
+    const inicio = performance.now();
+    expect(esMarcado(texto)).toBe(false);
+    expect(performance.now() - inicio).toBeLessThan(1000);
+  });
+});
+
+describe('mensaje nunca trae HTML: una prueba por fila de la tabla de GUIDELINES §5', () => {
+  test('con código en la cabecera y HTML tras CODIGO: «HTML con mensaje»', () => {
+    const e = errorDeRespuesta('op', 500, new Headers({ 'X-Codigo-Error': 'X' }), 'X:<html><body>…</body></html>');
+    expect(e).toBeInstanceOf(ErrorDeNegocio);
+    expect(e).toMatchObject({ codigo: 'X', mensaje: HTML_CON_MENSAJE, cuerpo: 'X:<html><body>…</body></html>' });
+  });
+
+  test('con código en la cabecera y un cuerpo HTML que no empieza con el código: «HTML con mensaje»', () => {
+    const e = clasificar(500, '<!DOCTYPE html><title>x</title>', { 'X-Codigo-Error': 'UKN' });
+    expect(e).toMatchObject({ codigo: 'UKN', mensaje: HTML_CON_MENSAJE });
+  });
+
+  test('con CODIGO:SUBCODIGO: en el cuerpo y HTML después: «HTML con mensaje»', () => {
+    const e = clasificar(500, 'UKN:UNKNOWN_ERROR_CAF: <body>x</body>');
+    expect(e).toBeInstanceOf(ErrorDeNegocio);
+    expect(e).toMatchObject({ codigo: 'UKN', subcodigo: 'UNKNOWN_ERROR_CAF', mensaje: HTML_CON_MENSAJE });
+  });
+
+  test('un 500 sin código con un cuerpo HTML: «HTML de intermediario»', () => {
+    const cuerpo = '<html><body><h1>Request Rejected</h1></body></html>';
+    const e = clasificar(500, cuerpo);
+    expect(e).toBeInstanceOf(ErrorDeNegocio);
+    expect(e).toMatchObject({ codigo: null, mensaje: HTML_DE_INTERMEDIARIO, cuerpo });
+  });
+
+  test('un 502 sin código con HTML tras un texto: «HTML de intermediario»', () => {
+    expect(clasificar(502, 'Bad Gateway <html>').mensaje).toBe(HTML_DE_INTERMEDIARIO);
+  });
+
+  test('un 404 con JSON {"Message":"<html>…</html>"}: ErrorDeFramework con «HTML con mensaje»', () => {
+    const cuerpo = '{"Message":"<html>…</html>"}';
+    const e = clasificar(404, cuerpo);
+    expect(e).toBeInstanceOf(ErrorDeFramework);
+    expect(e).toMatchObject({ mensaje: HTML_CON_MENSAJE, cuerpo });
+  });
+
+  test('un 409 sin código con HTML: el texto por omisión del límite', () => {
+    const e = clasificar(409, '<html><body>Too many</body></html>');
+    expect(e).toBeInstanceOf(ErrorDeLimite);
+    expect(e.mensaje).toBe('Se excedió el número de pedidos permitido.');
+  });
+
+  test('un 401 con {"Message":"<html>x</html>"}: el texto por omisión del 401', () => {
+    const e = clasificar(401, '{"Message":"<html>x</html>"}');
+    expect(e).toBeInstanceOf(ErrorDeAutenticacion);
+    expect(e.mensaje).toBe('La API rechazó las credenciales.');
+  });
+
+  test('un 401 con un cuerpo HTML sin JSON: el texto por omisión del 401', () => {
+    expect(clasificar(401, '  <html><body>401</body></html>  ').mensaje).toBe('La API rechazó las credenciales.');
+  });
+
+  test('un 504 sin código con HTML: su texto fijo de siempre', () => {
+    expect(clasificar(504, '<html>Gateway Timeout</html>').mensaje).toBe(
+      'La capa de entrada cortó el pedido a los 60 segundos; el pedido puede seguir en curso.',
+    );
+  });
+
+  test('un mensaje vacío o en blanco sigue dando el texto por omisión de su familia', () => {
+    expect(clasificar(500, 'UKN:', { 'X-Codigo-Error': 'UKN' }).mensaje).toBe(SIN_MENSAJE);
+    expect(clasificar(500, 'UKN:SUB:  ﻿\0').mensaje).toBe(SIN_MENSAJE);
+    expect(clasificar(400, '{"Message":"\\u0000\\u00a0"}').mensaje).toBe(SIN_MENSAJE);
+    expect(clasificar(409, '﻿ \0').mensaje).toBe('Se excedió el número de pedidos permitido.');
+  });
+});
+
+describe('el recorte de la clasificación usa el blanco de GUIDELINES §5, no el trim() de JavaScript', () => {
+  test('U+2003 no es blanco: un cuerpo de solo U+2003 es el mensaje', () => {
+    expect(clasificar(500, ' ').mensaje).toBe(' ');
+    expect(clasificar(401, ' ').mensaje).toBe(' ');
+  });
+
+  test('el 409 recorta NUL, U+00A0 y el BOM, pero no U+2003', () => {
+    expect(clasificar(409, '\0 ﻿ límite \n').mensaje).toBe('límite');
+    expect(clasificar(409, ' límite ').mensaje).toBe(' límite ');
+  });
+
+  test('NUL, U+00A0 y el BOM son blanco en la revisión de un mensaje vacío', () => {
+    for (const cuerpo of ['\0', '\0\0  ', '﻿']) {
+      expect(clasificar(500, cuerpo).mensaje, JSON.stringify(cuerpo)).toBe(SIN_MENSAJE);
+    }
+  });
+
+  test('un cuerpo que empieza con BOM no abre con CODIGO: ni es JSON con Message', () => {
+    expect(clasificar(500, '\uFEFFUKN:falló')).toMatchObject({ codigo: null, mensaje: '\uFEFFUKN:falló' });
+    const e = clasificar(400, '\uFEFF{"Message":"x"}');
+    expect(e).toBeInstanceOf(ErrorDeNegocio);
+    expect(e).not.toBeInstanceOf(ErrorDeFramework);
+  });
+
+  test('X-Codigo-Error y X-Reintentable se recortan con U+00A0', () => {
+    const e = clasificar(500, 'X:hola', { 'X-Codigo-Error': ' X ', 'X-Reintentable': ' SI ' });
+    expect(e).toMatchObject({ codigo: 'X', mensaje: 'hola', reintentable: 'si' });
+    expect(clasificar(500, 'x', { 'X-Codigo-Error': ' ' }).codigo).toBeNull();
+  });
+});
+
+describe('errorDeCuerpoNoJson', () => {
+  test('es la clase base ErrorDeApi, con el status 2xx, sin código y con la respuesta completa', () => {
+    const cabeceras = new Headers({ 'Content-Type': 'text/html' });
+    const cuerpo = '﻿<html><body>x</body></html>';
+    const e = errorDeCuerpoNoJson('caf_v1_descargar', 200, cabeceras, cuerpo);
+    expect(e).toBeInstanceOf(ErrorDeApi);
+    expect(e).toBeInstanceOf(EnrolamientoError);
+    expect(Object.getPrototypeOf(e)).toBe(ErrorDeApi.prototype);
+    expect(e).toMatchObject({
+      name: 'ErrorDeApi',
+      operacion: 'caf_v1_descargar',
+      status: 200,
+      codigo: null,
+      subcodigo: null,
+      reintentable: null,
+      mensaje: NO_JSON_2XX,
+      cuerpo,
+      urlDeAyuda: 'https://developers.enrolamiento.cl/docs/errores-y-reintentos/',
+    });
+    expect(e.cabeceras).toBe(cabeceras);
+    expect(e.message).toBe(`caf_v1_descargar (HTTP 200): ${NO_JSON_2XX}`);
   });
 });
