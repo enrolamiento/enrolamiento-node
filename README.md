@@ -111,9 +111,10 @@ la guía explica ese `codigo`.
 Dos reglas más, que valen en todas las operaciones:
 
 - **Un 2xx cuyo cuerpo no es JSON lanza `ErrorDeApi`**, la clase base y no una subclase: por ejemplo, la página HTML
-  de un firewall o de un proxy que llegó con status 200, o un JSON cortado. Trae el `status` 2xx, `codigo` y
-  `reintentable` en `null` y la respuesta completa en `cuerpo`. La operación pudo realizarse: verifique su resultado
-  antes de repetirla. El SDK **nunca** lo reintenta. Un cuerpo vacío no es error: el método resuelve con `undefined`.
+  de un firewall o de un proxy que llegó con status 200, o un JSON cortado. Trae el `status` 2xx, `codigo`,
+  `subcodigo` y `reintentable` en `null` y la respuesta completa en `cuerpo`. La operación pudo realizarse: verifique
+  su resultado antes de repetirla. El SDK **nunca** lo reintenta. Un cuerpo vacío no es error: el método resuelve con
+  `undefined`.
 - **`mensaje` nunca trae HTML.** Si el texto que iba a quedar en `mensaje` es una página HTML o XML, en su lugar va
   un texto fijo que lo dice, y el HTML sigue entero en `cuerpo`.
 

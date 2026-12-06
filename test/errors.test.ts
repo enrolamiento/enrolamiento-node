@@ -287,10 +287,10 @@ describe('esMarcado: la detección de HTML o XML de GUIDELINES §5 «HTML»', ()
     ['<bodyguard>', false],
     ['texto <html', true],
     ['<HTML>', true],
-    ['﻿<!doctype html>', true],
-    [' <!DOCTYPE html>', true],
-    [' <p>', false],
-    [' <html>', true],
+    ['\uFEFF<!doctype html>', true],
+    ['\u00A0<!DOCTYPE html>', true],
+    ['\u2003<p>', false],
+    ['\u2003<html>', true],
     ['<?xml version="1.0"?>', true],
     ['<head>', true],
     ['x <head>', false],
@@ -300,13 +300,13 @@ describe('esMarcado: la detección de HTML o XML de GUIDELINES §5 «HTML»', ()
 
   test.each([
     // Blanco al comienzo: ASCII, NUL, U+00A0 y el BOM.
-    [' <!doctype html>', true],
+    ['\u00A0<!doctype html>', true],
     ['\0\t\n\r\v\f <head>', true],
-    ['﻿  <?XML version="1.0"?>', true],
+    ['\uFEFF\u00A0 <?XML version="1.0"?>', true],
     // U+2003 no es blanco: tras él no decide el comienzo, decide «html o body en cualquier parte».
-    [' <html>', true],
-    [' <head><title>x</title></head>', false],
-    [' <!doctype html>', false],
+    ['\u2003<html>', true],
+    ['\u2003<head><title>x</title></head>', false],
+    ['\u2003<!doctype html>', false],
     // La etiqueta termina en un espacio ASCII, `>`, `/` o el fin del texto.
     ['<body/>', true],
     ['<html lang="es">', true],
@@ -315,24 +315,35 @@ describe('esMarcado: la detección de HTML o XML de GUIDELINES §5 «HTML»', ()
     ['<html', true],
     ['x <BODY', true],
     // Un espacio que no es ASCII, o un NUL, después del nombre no cierra la etiqueta.
-    ['x <html >', false],
-    ['x <body >', false],
+    ['x <html\u00A0>', false],
+    ['x <body\u2003>', false],
     ['x <html\0>', false],
     ['x <htmlx>', false],
     // Las mayúsculas no importan, solo en ASCII: las letras de ancho completo no son la etiqueta.
     ['x <BOdY>', true],
-    ['x <ｈｔｍｌ>', false],
+    ['x <\uFF48\uFF54\uFF4D\uFF4C>', false],
     ['', false],
     ['texto plano', false],
   ])('%j da %s', (texto, esperado) => {
     expect(esMarcado(texto)).toBe(esperado);
   });
 
-  test('es lineal con mucho blanco antes de un texto que no es marcado', () => {
-    const texto = `${'  ﻿'.repeat(100000)}x`;
-    const inicio = performance.now();
-    expect(esMarcado(texto)).toBe(false);
-    expect(performance.now() - inicio).toBeLessThan(1000);
+  test('es lineal: con cuatro veces más blanco antes de un texto que no es marcado, tarda menos de ocho veces más', () => {
+    // Se compara n con 4n en la misma máquina, no contra un reloj fijo: un runner lento alarga las dos. El mínimo de
+    // cinco corridas quita las pausas del recolector, y los 50 ms sueltos cubren la resolución del reloj. Un costo
+    // cuadrático tarda unas 16 veces más con 4n, y con n ya cuesta cientos de milisegundos: no pasa.
+    const tiempo = (n: number): number => {
+      const texto = `${' \u00A0\uFEFF'.repeat(n)}x`;
+      let minimo = Infinity;
+      for (let corrida = 0; corrida < 5; corrida++) {
+        const inicio = performance.now();
+        expect(esMarcado(texto)).toBe(false);
+        minimo = Math.min(minimo, performance.now() - inicio);
+      }
+      return minimo;
+    };
+    const n = 7000;
+    expect(tiempo(4 * n)).toBeLessThan(8 * tiempo(n) + 50);
   });
 });
 
@@ -396,25 +407,25 @@ describe('mensaje nunca trae HTML: una prueba por fila de la tabla de GUIDELINES
 
   test('un mensaje vacío o en blanco sigue dando el texto por omisión de su familia', () => {
     expect(clasificar(500, 'UKN:', { 'X-Codigo-Error': 'UKN' }).mensaje).toBe(SIN_MENSAJE);
-    expect(clasificar(500, 'UKN:SUB:  ﻿\0').mensaje).toBe(SIN_MENSAJE);
+    expect(clasificar(500, 'UKN:SUB: \u00A0\uFEFF\0').mensaje).toBe(SIN_MENSAJE);
     expect(clasificar(400, '{"Message":"\\u0000\\u00a0"}').mensaje).toBe(SIN_MENSAJE);
-    expect(clasificar(409, '﻿ \0').mensaje).toBe('Se excedió el número de pedidos permitido.');
+    expect(clasificar(409, '\uFEFF\u00A0\0').mensaje).toBe('Se excedió el número de pedidos permitido.');
   });
 });
 
 describe('el recorte de la clasificación usa el blanco de GUIDELINES §5, no el trim() de JavaScript', () => {
   test('U+2003 no es blanco: un cuerpo de solo U+2003 es el mensaje', () => {
-    expect(clasificar(500, ' ').mensaje).toBe(' ');
-    expect(clasificar(401, ' ').mensaje).toBe(' ');
+    expect(clasificar(500, '\u2003').mensaje).toBe('\u2003');
+    expect(clasificar(401, '\u2003').mensaje).toBe('\u2003');
   });
 
   test('el 409 recorta NUL, U+00A0 y el BOM, pero no U+2003', () => {
-    expect(clasificar(409, '\0 ﻿ límite \n').mensaje).toBe('límite');
-    expect(clasificar(409, ' límite ').mensaje).toBe(' límite ');
+    expect(clasificar(409, '\0\u00A0\uFEFF límite \n').mensaje).toBe('límite');
+    expect(clasificar(409, '\u2003límite\u2003').mensaje).toBe('\u2003límite\u2003');
   });
 
   test('NUL, U+00A0 y el BOM son blanco en la revisión de un mensaje vacío', () => {
-    for (const cuerpo of ['\0', '\0\0  ', '﻿']) {
+    for (const cuerpo of ['\0', '\0\0 \u00A0', '\uFEFF']) {
       expect(clasificar(500, cuerpo).mensaje, JSON.stringify(cuerpo)).toBe(SIN_MENSAJE);
     }
   });
@@ -427,16 +438,16 @@ describe('el recorte de la clasificación usa el blanco de GUIDELINES §5, no el
   });
 
   test('X-Codigo-Error y X-Reintentable se recortan con U+00A0', () => {
-    const e = clasificar(500, 'X:hola', { 'X-Codigo-Error': ' X ', 'X-Reintentable': ' SI ' });
+    const e = clasificar(500, 'X:hola', { 'X-Codigo-Error': '\u00A0X\u00A0', 'X-Reintentable': '\u00A0SI\u00A0' });
     expect(e).toMatchObject({ codigo: 'X', mensaje: 'hola', reintentable: 'si' });
-    expect(clasificar(500, 'x', { 'X-Codigo-Error': ' ' }).codigo).toBeNull();
+    expect(clasificar(500, 'x', { 'X-Codigo-Error': '\u00A0' }).codigo).toBeNull();
   });
 });
 
 describe('errorDeCuerpoNoJson', () => {
   test('es la clase base ErrorDeApi, con el status 2xx, sin código y con la respuesta completa', () => {
     const cabeceras = new Headers({ 'Content-Type': 'text/html' });
-    const cuerpo = '﻿<html><body>x</body></html>';
+    const cuerpo = '\uFEFF<html><body>x</body></html>';
     const e = errorDeCuerpoNoJson('caf_v1_descargar', 200, cabeceras, cuerpo);
     expect(e).toBeInstanceOf(ErrorDeApi);
     expect(e).toBeInstanceOf(EnrolamientoError);

@@ -719,7 +719,7 @@ describe('un 2xx que no es JSON (GUIDELINES §5)', () => {
     expect(datos).toEqual(esperado);
   });
 
-  test.each(['', '  \n', '﻿', '﻿ \t\r\n'])('un cuerpo vacío, en blanco o con solo un BOM es «sin datos»: %j', async (cuerpo) => {
+  test.each(['', '  \n', '\uFEFF', '\uFEFF \t\r\n'])('un cuerpo vacío, en blanco o con solo un BOM es «sin datos»: %j', async (cuerpo) => {
     const { datos, error } = await descargar(cuerpo);
     expect(error).toBeUndefined();
     expect(datos).toBeUndefined();
@@ -732,18 +732,18 @@ describe('un 2xx que no es JSON (GUIDELINES §5)', () => {
   });
 
   test('un BOM al comienzo se ignora: el JSON se lee igual que sin él', async () => {
-    const { datos } = await descargar('﻿{"folios":[1,2]}');
+    const { datos } = await descargar('\uFEFF{"folios":[1,2]}');
     expect(datos).toEqual({ folios: [1, 2] });
   });
 
   test.each([
     // Solo se ignora un BOM, y U+00A0, NUL y U+2003 no son blanco de JSON.
-    '﻿﻿{}',
-    ' {}',
-    '{} ',
-    ' ',
+    '\uFEFF\uFEFF{}',
+    '\u00A0{}',
+    '{}\u00A0',
+    '\u00A0',
     '\0',
-    ' ',
+    '\u2003',
     '{} {}',
     'texto',
   ])('%j no es JSON: lanza ErrorDeApi con el cuerpo completo, BOM incluido', async (cuerpo) => {
@@ -753,11 +753,11 @@ describe('un 2xx que no es JSON (GUIDELINES §5)', () => {
   });
 
   test('el cuerpo de un error conserva su BOM', async () => {
-    const { error } = await descargar('﻿<html></html>');
-    expect((error as ErrorDeApi).cuerpo).toBe('﻿<html></html>');
-    const f = fetchFalso(() => new Response('﻿UKN:falló', { status: 500, headers: { 'X-Codigo-Error': 'UKN' } }));
+    const { error } = await descargar('\uFEFF<html></html>');
+    expect((error as ErrorDeApi).cuerpo).toBe('\uFEFF<html></html>');
+    const f = fetchFalso(() => new Response('\uFEFFUKN:falló', { status: 500, headers: { 'X-Codigo-Error': 'UKN' } }));
     const deError: unknown = await cliente(f).pedir(operacion(), {}, { maxReintentos: 0 }).catch((e: unknown) => e);
-    expect(deError).toMatchObject({ codigo: 'UKN', cuerpo: '﻿UKN:falló' });
+    expect(deError).toMatchObject({ codigo: 'UKN', cuerpo: '\uFEFFUKN:falló' });
   });
 
   test('un byte que no es UTF-8 válido se lee como U+FFFD', async () => {
@@ -765,6 +765,14 @@ describe('un 2xx que no es JSON (GUIDELINES §5)', () => {
     expect(ok.datos).toBe('a�');
     const { error } = await descargar(new Uint8Array([0x3c, 0xff, 0x3e]));
     expect(error).toMatchObject({ name: 'ErrorDeApi', cuerpo: '<�>' });
+  });
+
+  test('una Response sin arrayBuffer() lanza ErrorDeConexion: el SDK lee el cuerpo como bytes', async () => {
+    const sinBytes = { ok: true, status: 200, headers: new Headers(), text: async () => '{}' } as unknown as Response;
+    const f = fetchFalso(() => sinBytes);
+    const error: unknown = await cliente(f).pedir(operacion(), {}).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ErrorDeConexion);
+    expect(error).toMatchObject({ tiempoAgotado: false });
   });
 
   test('un documento de 64 niveles de anidación se lee', async () => {

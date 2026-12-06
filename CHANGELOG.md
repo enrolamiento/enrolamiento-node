@@ -29,6 +29,8 @@ Todos los cambios relevantes de este paquete se anotan aquí. El formato sigue
 - **El cuerpo de la respuesta se lee con su BOM.** `cuerpo` conserva un BOM al comienzo, que antes se perdía. En un
   error, un cuerpo que empieza con BOM ya no se lee como `CODIGO:…` ni como JSON con `Message`; en un 2xx, el BOM
   se ignora como antes.
+- **El cuerpo se lee como bytes, con `arrayBuffer()`.** Un `fetch` propio cuya `Response` no tiene `arrayBuffer()`
+  ahora falla con `ErrorDeConexion`; antes bastaba con `text()`.
 
 Las reglas son las de la sección 5 de las pautas de
 [enrolamiento/sdk-conformance](https://github.com/enrolamiento/sdk-conformance/blob/main/GUIDELINES.md), las mismas

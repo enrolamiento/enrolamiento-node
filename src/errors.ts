@@ -118,7 +118,7 @@ const CODIGO = /^([A-Z][A-Z0-9_]*):(.*)$/s;
  * Blanco de la clasificación (sdk-conformance, GUIDELINES §5 «HTML»): espacio, `\t`, `\n`, `\r`, `\v`, `\f`, NUL,
  * U+00A0 y el BOM, y ningún otro. No es el `trim()` de JavaScript, que quita también U+2003 y otros.
  */
-const BLANCO = new Set([' ', '\t', '\n', '\r', '\v', '\f', '\0', ' ', '﻿']);
+const BLANCO = new Set([' ', '\t', '\n', '\r', '\v', '\f', '\0', '\u00A0', '\uFEFF']);
 
 /**
  * Marcado HTML o XML, copiado de `MARCADO` en enrolamiento-php (`ClasificadorDeErrores.php`): al comienzo, tras
@@ -128,7 +128,7 @@ const BLANCO = new Set([' ', '\t', '\n', '\r', '\v', '\f', '\0', ' ', '﻿']);
  * iguala letras ASCII. Sin `m`, `^` y `$` son el comienzo y el fin del texto.
  */
 const MARCADO =
-  /^[ \t\n\r\x00\x0B\x0C ﻿]*<(?:!doctype|\?xml|(?:html|head|body)(?=[ \t\n\x0B\x0C\r>\/]|$))|<(?:html|body)(?=[ \t\n\x0B\x0C\r>\/]|$)/i;
+  /^[ \t\n\r\x00\x0B\x0C\u00A0\uFEFF]*<(?:!doctype|\?xml|(?:html|head|body)(?=[ \t\n\x0B\x0C\r>\/]|$))|<(?:html|body)(?=[ \t\n\x0B\x0C\r>\/]|$)/i;
 
 const MENSAJE_SIN_TEXTO = 'La API respondió con un error sin mensaje.';
 /** Para un HTML que la API sí escribió: con código, o en el `Message` del framework. */
