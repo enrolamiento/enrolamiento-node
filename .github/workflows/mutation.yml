@@ -1,0 +1,93 @@
+name: Mutation
+
+# Pruebas de mutación (Stryker) de src/json.ts. Ver CONTRIBUTING.md, «Pruebas de mutación».
+on:
+  pull_request:
+    paths:
+      - src/json.ts
+      - test/json.test.ts
+      - test/conformance.test.ts
+      - test/formato-de-vectores.ts
+      - stryker.config.mjs
+      - vitest.stryker.config.mjs
+      - .github/workflows/mutation.yml
+  workflow_dispatch:
+    inputs:
+      umbral:
+        description: Puntaje de mutación mínimo (entero de 0 a 100); por debajo, el job falla.
+        required: false
+        default: '90'
+
+permissions:
+  contents: read
+
+jobs:
+  mutation:
+    name: Stryker (src/json.ts)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate threshold
+        env:
+          UMBRAL: ${{ inputs.umbral }}
+        run: |
+          umbral="${UMBRAL:-90}"
+          if ! [[ "$umbral" =~ ^[0-9]{1,3}$ ]] || (( 10#$umbral > 100 )); then
+            echo "::error::umbral must be an integer from 0 to 100"
+            exit 1
+          fi
+          echo "UMBRAL_DE_MUTACION=$((10#$umbral))" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      # Los vectores de conformidad también ejercitan src/json.ts (U3). La misma etiqueta que ci.yml.
+      - name: Conformance vectors (vectors-v3)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: enrolamiento/sdk-conformance
+          ref: vectors-v3
+          path: sdk-conformance
+          persist-credentials: false
+      - name: Stryker
+        run: npx stryker run
+        env:
+          ENROLAMIENTO_VECTORES: ${{ github.workspace }}/sdk-conformance/vectors
+      - name: Mutation score in the job summary
+        if: always()
+        run: |
+          node --input-type=module <<'JS' >> "$GITHUB_STEP_SUMMARY"
+          import { existsSync, readFileSync } from 'node:fs';
+          const ruta = 'reports/mutation/mutation.json';
+          if (!existsSync(ruta)) {
+            console.log('## Mutation testing\n\nStryker did not produce a report.');
+            process.exit(0);
+          }
+          const { files } = JSON.parse(readFileSync(ruta, 'utf8'));
+          const filas = [];
+          const total = {};
+          for (const [archivo, { mutants }] of Object.entries(files)) {
+            const cuenta = {};
+            for (const { status } of mutants) {
+              cuenta[status] = (cuenta[status] ?? 0) + 1;
+              total[status] = (total[status] ?? 0) + 1;
+            }
+            filas.push([archivo, cuenta]);
+          }
+          const puntaje = (c) => {
+            const detectados = (c.Killed ?? 0) + (c.Timeout ?? 0);
+            const validos = detectados + (c.Survived ?? 0) + (c.NoCoverage ?? 0);
+            return validos === 0 ? 'n/a' : `${((100 * detectados) / validos).toFixed(2)} %`;
+          };
+          console.log('## Mutation testing\n');
+          console.log(`**Mutation score: ${puntaje(total)}** (break threshold: ${process.env.UMBRAL_DE_MUTACION})\n`);
+          console.log('| File | Score | Killed | Timeout | Survived | No coverage |');
+          console.log('|---|---|---|---|---|---|');
+          for (const [archivo, c] of filas) {
+            console.log(`| \`${archivo}\` | ${puntaje(c)} | ${c.Killed ?? 0} | ${c.Timeout ?? 0} | ${c.Survived ?? 0} | ${c.NoCoverage ?? 0} |`);
+          }
+          JS
