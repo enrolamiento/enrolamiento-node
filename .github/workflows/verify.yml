@@ -1,8 +1,9 @@
 name: Verify
 
 # La verificación del SDK en una versión de Node, para llamarla desde otro flujo
-# (`uses: ./.github/workflows/verify.yml`): hoy la llama ci.yml, una vez por cada versión de su matriz. Es la
-# lista de pasos que tiene que pasar un commit para publicarse; se escribe una sola vez, acá.
+# (`uses: ./.github/workflows/verify.yml`): la llaman ci.yml, una vez por cada versión de su matriz, y release.yml,
+# antes de publicar. Es la lista de pasos que tiene que pasar un commit para publicarse; se escribe una sola vez, acá:
+# si la CI de `main` está en verde, `main` está publicable. No ve ningún secreto.
 on:
   workflow_call:
     inputs:
@@ -17,6 +18,25 @@ on:
         required: false
         default: true
         type: boolean
+      ref:
+        description: Commit que se prueba; vacío, el del evento (el de la ejecución, o el merge de un pull request).
+        required: false
+        default: ''
+        type: string
+      paquete:
+        description: >-
+          Además, arma el paquete con `npm pack` y lo sube como el artifact `paquete`, para que release.yml publique
+          el mismo `.tgz` que salió de este commit.
+        required: false
+        default: false
+        type: boolean
+    outputs:
+      sha:
+        description: El commit que se probó.
+        value: ${{ jobs.verify.outputs.sha }}
+      integridad:
+        description: El sha512 del `.tgz`, como el `integrity` de npm (`sha512-…`); vacío sin `paquete`.
+        value: ${{ jobs.verify.outputs.integridad }}
 
 permissions:
   contents: read
@@ -27,8 +47,17 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+      integridad: ${{ steps.paquete.outputs.integridad }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Tested commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ inputs.node-version }}
@@ -68,3 +97,20 @@ jobs:
         run: npm run test:conformance
         env:
           ENROLAMIENTO_VECTORES: sdk-conformance/vectors
+      # Al final, después de todas las pruebas: el `.tgz` que publica release.yml sale del mismo job que lo probó.
+      # `npm pack` corre `prepack` (compila); el paquete no trae la carpeta de los vectores (`files` de package.json).
+      - name: Pack the package
+        id: paquete
+        if: inputs.paquete
+        run: |
+          mkdir -p "$RUNNER_TEMP/paquete"
+          npm pack --pack-destination "$RUNNER_TEMP/paquete"
+          archivo="$(find "$RUNNER_TEMP/paquete" -name '*.tgz')"
+          echo "integridad=sha512-$(openssl dgst -sha512 -binary "$archivo" | base64 -w0)" >> "$GITHUB_OUTPUT"
+      - name: Upload the package
+        if: inputs.paquete
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: paquete
+          path: ${{ runner.temp }}/paquete/*.tgz
+          if-no-files-found: error

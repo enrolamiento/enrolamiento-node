@@ -1,5 +1,5 @@
 // Las notas de una versión salen de su sección del CHANGELOG: scripts/notas-de-version.mjs las extrae para el
-// borrador de GitHub Release que arma el job `github-release` de .github/workflows/release.yml.
+// borrador de GitHub Release que deja el job `release` de .github/workflows/release.yml.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -88,7 +88,7 @@ test('verificarPublicable acepta una versión con fecha y rechaza una sin public
 });
 
 test('la versión de package.json tiene su sección en el CHANGELOG real', () => {
-  // Que tenga fecha lo verifica el job publish al etiquetar: entre versiones dice «Sin publicar».
+  // Que tenga fecha lo verifica el job `checks` de release.yml: entre versiones dice «Sin publicar».
   const version = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version;
   expect(CHANGELOG.split('\n').some((l) => l.startsWith(`## ${version} - `))).toBe(true);
 });

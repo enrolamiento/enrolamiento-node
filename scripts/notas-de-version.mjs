@@ -1,12 +1,12 @@
 // Notas de una versión: su sección del CHANGELOG, sin el título `## X.Y.Z - …`, hasta el próximo `## `.
-// El job `github-release` de .github/workflows/release.yml las usa de cuerpo del borrador de GitHub Release.
+// El job `checks` de .github/workflows/release.yml las saca para el cuerpo del borrador de GitHub Release.
 //
 // Uso: node scripts/notas-de-version.mjs 0.5.0 > notas.md
 //      node scripts/notas-de-version.mjs --verificar 0.5.0
 // Lee CHANGELOG.md de la carpeta actual. Si la versión no está, escribe el error en stderr y sale con 1.
 // Con --verificar no escribe las notas: sale con 1 si el título de la versión no trae su fecha
-// (`## 0.5.0 - 2026-11-30`), por ejemplo si todavía dice «Sin publicar». El job `publish` lo corre antes de
-// `npm stage publish`.
+// (`## 0.5.0 - 2026-11-30`), por ejemplo si todavía dice «Sin publicar». El job `checks` de release.yml lo corre
+// antes de probar nada, y verify.yml en cada CI.
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
