@@ -1,0 +1,59 @@
+name: Publish drafts
+
+# Publica el borrador de GitHub Release que deja release.yml cuando npm ya publicó su versión, es decir, cuando un
+# mantenedor la aprobó en «Staged Packages»: para cada borrador `vX.Y.Z` (etiqueta y título), si
+# https://registry.npmjs.org/enrolamiento lista `X.Y.Z` en `versions` y la etiqueta existe,
+# `gh release edit --draft=false`; si no, lo deja para la hora siguiente. Una versión en espera no aparece en
+# `versions`, y una rechazada nunca: su borrador queda (RELEASING.md). Sin borradores, termina sin hacer nada. Lo
+# decide scripts/publicar-borradores.mjs (pruebas en test/publicar-borradores.test.ts). No crea etiquetas ni ve
+# secretos: solo el GITHUB_TOKEN, que puede editar releases.
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+# Cada job pide sus permisos; nada a nivel del flujo.
+permissions: {}
+
+# Una corrida a la vez; la siguiente espera.
+concurrency:
+  group: publicar-borradores
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish drafts already on npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # publicar los borradores (gh release edit)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Sin `cache` ni `npm ci`: el script usa solo lo que trae Node.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      # npm y las etiquetas se consultan solo si hay borradores: sin ellos, ninguna llamada de más.
+      - name: Publish the drafts whose version is on npm
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,name,isDraft \
+            > "$RUNNER_TEMP/releases.json"
+          if [ "$(jq '[.[] | select(.isDraft)] | length' "$RUNNER_TEMP/releases.json")" -eq 0 ]; then
+            echo 'No hay borradores.'
+            exit 0
+          fi
+          curl --fail --silent --show-error --location --retry 3 \
+            -H 'Accept: application/vnd.npm.install-v1+json' -H 'Cache-Control: no-cache' \
+            https://registry.npmjs.org/enrolamiento -o "$RUNNER_TEMP/npm.json"
+          git ls-remote --tags --refs "https://github.com/$GITHUB_REPOSITORY.git" > "$RUNNER_TEMP/etiquetas.txt"
+          node scripts/publicar-borradores.mjs \
+            "$RUNNER_TEMP/releases.json" "$RUNNER_TEMP/npm.json" "$RUNNER_TEMP/etiquetas.txt" \
+            > "$RUNNER_TEMP/publicar.txt"
+          while IFS= read -r etiqueta; do
+            gh release edit "$etiqueta" --repo "$GITHUB_REPOSITORY" --verify-tag --draft=false
+            echo "::notice::Publicado el GitHub Release $etiqueta."
+          done < "$RUNNER_TEMP/publicar.txt"

@@ -1,83 +1,335 @@
 name: Release
 
-# Stages a version on npm when a version tag is pushed. Authentication is npm trusted publishing
-# (OIDC): there is no token in this repository. The trusted publisher is configured on
-# npmjs.com for this repository and this workflow file name; renaming the file breaks it.
+# Publica una versión: deja el paquete en espera en npm, crea la etiqueta vX.Y.Z y el borrador de GitHub Release. Se
+# corre a mano desde Actions sobre `main`, con la versión (RELEASING.md).
 #
-# The workflow does not release anything by itself: `npm stage publish` leaves the version
-# staged, and a maintainer approves it with 2FA on npmjs.com (package page, "Staged Packages").
-# The trusted publisher is not allowed to run `npm publish` directly, so a compromised workflow
-# cannot put a version in front of users.
+# npm lo autentica con la publicación de confianza (OIDC): no hay token de npm en este repositorio. El publicador de
+# confianza está configurado en npmjs.com para este repositorio, este archivo y el environment `release`: renombrar
+# el archivo o el environment la rompe. `npm stage publish` deja la versión en espera, y un mantenedor la aprueba con
+# su segundo factor en npmjs.com (página del paquete, «Staged Packages»); el publicador de confianza no puede hacer
+# `npm publish` directo, así que este flujo solo no pone una versión frente a quien instala.
 #
-# After staging, the `github-release` job leaves a draft GitHub Release for the tag, with the
-# tag's section of CHANGELOG.md as its notes (scripts/notas-de-version.mjs). The draft is not
-# public until a maintainer publishes it.
+# - `checks`, `suite` y `verify` comprueban el commit exacto que se publica, sin ver ningún secreto. `checks`, antes
+#   de probar nada: la forma de la versión, la rama, que la etiqueta no exista, que la versión sea la de package.json,
+#   el título con fecha en CHANGELOG.md y que npm no tenga ya esa versión de otro commit; fija el commit y las notas
+#   sin instalar dependencias. `suite` corre sobre ese commit la suite completa en Node 24 (verify.yml, el mismo flujo
+#   que llama ci.yml) y arma el `.tgz` en el mismo job que lo probó. `verify` comprueba que la suite probó ese commit,
+#   que el `.tgz` es el de la versión y que npm lo aceptaría (`npm stage publish --dry-run`).
+# - `release` corre en el environment `release` y espera a un revisor obligatorio. Es un solo job, para que haya una
+#   sola aprobación. No baja el repositorio ni instala dependencias: con la clave privada de la GitHub App de
+#   etiquetas (secreto del environment) pide un token de instalación de corta vida y comprueba que alcanza solo a este
+#   repositorio; publica en espera el `.tgz` que armó `suite`; crea con el token la etiqueta anotada sobre el commit
+#   que `verify` probó y deja el borrador con la sección del CHANGELOG. Corre dos scripts del mismo commit, sin
+#   dependencias, que llegan en el artifact de `checks` (scripts/paquete-publicado.mjs y
+#   scripts/etiqueta-de-version.mjs, con sus pruebas).
 #
-# Al aprobar en npm, publique el borrador de GitHub Release.
+# Publica antes de etiquetar: una regla de etiquetas impide borrarlas, y una etiqueta creada antes de que npm rechace
+# el paquete dejaría la versión quemada sin publicar nada. Si el job se corta entre publicar y etiquetar, se vuelve a
+# correr: si npm ya tiene la versión y declara este mismo commit, no publica de nuevo y sigue; si declara otro, falla.
+# Nunca mueve una etiqueta: si `vX.Y.Z` existe sobre otro commit, falla.
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versión X.Y.Z, sin la v: la de package.json, con su título fechado en CHANGELOG.md'
+        required: true
+        type: string
 
-# Each job asks for its own permissions; nothing is granted at the workflow level.
+# Cada job pide sus permisos; nada a nivel del flujo.
 permissions: {}
 
+# Una publicación a la vez; la segunda espera, no cancela a la primera.
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: Stage on npm
+  checks:
+    name: Release checks
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     permissions:
       contents: read
-      id-token: write # required for trusted publishing
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+      notas: ${{ steps.notas.outputs.notas }}
+      estado: ${{ steps.npm.outputs.estado }}
     steps:
-      # Pinned by commit: this job can publish the package.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      # El mensaje no repite la versión: todavía no se validó, y un valor cualquiera no va en un comando `::error::`.
+      - name: The version is X.Y.Z and the run is on main
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo '::error::La versión tiene que ser X.Y.Z (por ejemplo 0.9.0), sin la v ni sufijos.'
+            exit 1
+          fi
+          if [ "$GITHUB_REF" != 'refs/heads/main' ]; then
+            echo '::error::Corra el flujo sobre main («Use workflow from: main»).'
+            exit 1
+          fi
+      # github.sha, no `main`: el commit de main al lanzar el flujo, el que muestra la ejecución. Si alguien pushea a
+      # main mientras tanto, se publica y se etiqueta igual lo que se probó.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Tested commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      # Antes de probar nada. Sin credenciales: el repositorio es público. `release` vuelve a mirar al etiquetar.
+      - name: The tag does not exist yet
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set +e
+          git ls-remote --exit-code --tags origin "refs/tags/v$VERSION"
+          estado=$?
+          set -e
+          if [ "$estado" -eq 0 ]; then
+            echo "::error::La etiqueta v$VERSION ya existe y no se mueve: publique otra versión (RELEASING.md)."
+            exit 1
+          fi
+          if [ "$estado" -ne 2 ]; then
+            echo '::error::No se pudo consultar las etiquetas del repositorio.'
+            exit 1
+          fi
+      # Sin `cache`: este job no instala dependencias, solo corre scripts que usan lo que trae Node.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: The version is the one in package.json
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          paquete="$(node -p "require('./package.json').version")"
+          if [ "$paquete" != "$VERSION" ]; then
+            echo "::error::La versión $VERSION no es la de package.json ($paquete): corra npm run preparar (RELEASING.md)."
+            exit 1
+          fi
+      - name: The CHANGELOG has the version with its date
+        env:
+          VERSION: ${{ inputs.version }}
+        run: node scripts/notas-de-version.mjs --verificar "$VERSION"
+      - name: Notes from the CHANGELOG section of the version
+        id: notas
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          node scripts/notas-de-version.mjs "$VERSION" > "$RUNNER_TEMP/notas.md"
+          delimitador="NOTAS_$(openssl rand -hex 16)"
+          {
+            echo "notas<<$delimitador"
+            cat "$RUNNER_TEMP/notas.md"
+            echo "$delimitador"
+          } >> "$GITHUB_OUTPUT"
+      # Antes de pedir la aprobación: si npm ya tiene la versión de otro commit, falla acá. `mismo-commit` es volver a
+      # correr el flujo entero después de que una corrida anterior publicó y no llegó a etiquetar.
+      - name: npm does not have the version from another commit
+        id: npm
+        env:
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          estado="$(node scripts/paquete-publicado.mjs "$VERSION" "$SHA")"
+          echo "estado=$estado" >> "$GITHUB_OUTPUT"
+      # Lo que `release` corre sin bajar el repositorio: los dos scripts de este mismo commit, sin dependencias.
+      - name: Upload the release scripts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: herramientas
+          path: |
+            scripts/paquete-publicado.mjs
+            scripts/etiqueta-de-version.mjs
+          if-no-files-found: error
+
+  # La suite de la integración continua (verify.yml), completa, en Node 24 (el de `release`), sobre el commit de
+  # `checks`; arma el `.tgz` y lo sube como el artifact `paquete`.
+  suite:
+    name: Suite
+    needs: checks
+    permissions:
+      contents: read
+    uses: ./.github/workflows/verify.yml
+    with:
+      node-version: '24'
+      completa: true
+      ref: ${{ needs.checks.outputs.sha }}
+      paquete: true
+
+  # `release` depende solo de este job: llega a él solo si `checks` y `suite` pasaron, y con el commit que la suite
+  # probó.
+  verify:
+    name: Verify the commit and the package
+    needs: [checks, suite]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    outputs:
+      sha: ${{ needs.checks.outputs.sha }}
+      notas: ${{ needs.checks.outputs.notas }}
+      integridad: ${{ needs.suite.outputs.integridad }}
+    steps:
+      - name: The suite tested the commit to publish
+        env:
+          SHA: ${{ needs.checks.outputs.sha }}
+          SHA_SUITE: ${{ needs.suite.outputs.sha }}
+        run: |
+          if [ -z "$SHA" ] || [ "$SHA" != "$SHA_SUITE" ]; then
+            echo "::error::La suite probó $SHA_SUITE y no el commit a publicar ($SHA)."
+            exit 1
+          fi
+          echo "Probado: $SHA"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: paquete
+          path: ${{ runner.temp }}/paquete
+      - name: The package is the version, as the suite packed it
+        env:
+          VERSION: ${{ inputs.version }}
+          INTEGRIDAD: ${{ needs.suite.outputs.integridad }}
+        run: |
+          archivo="$RUNNER_TEMP/paquete/enrolamiento-$VERSION.tgz"
+          if [ "$(find "$RUNNER_TEMP/paquete" -type f | wc -l)" -ne 1 ] || [ ! -f "$archivo" ]; then
+            echo "::error::El artifact paquete tiene que traer solo enrolamiento-$VERSION.tgz."
+            exit 1
+          fi
+          manifiesto="$(tar -xOzf "$archivo" package/package.json | jq -r '.name + "@" + .version')"
+          if [ "$manifiesto" != "enrolamiento@$VERSION" ]; then
+            echo "::error::El .tgz es $manifiesto, no enrolamiento@$VERSION."
+            exit 1
+          fi
+          if [ "sha512-$(openssl dgst -sha512 -binary "$archivo" | base64 -w0)" != "$INTEGRIDAD" ]; then
+            echo '::error::El .tgz no es el que armó la suite.'
+            exit 1
+          fi
+          tar -tzf "$archivo"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24 # staged publishing needs Node >= 22.14 and npm >= 11.15.0
+      - name: npm is recent enough for staged publishing
+        run: |
+          node -e "const [a,b]=process.argv[1].split('.').map(Number); if (a<11||(a===11&&b<15)) { console.error('npm '+process.argv[1]+' is older than 11.15.0'); process.exit(1) }" "$(npm --version)"
+      # Sin credenciales ni OIDC: npm arma lo que mandaría y avisa que no hay sesión. Sí falla si la versión ya está
+      # publicada; por eso no corre cuando `checks` vio que npm ya la tiene de este mismo commit.
+      - name: npm would accept the package (dry run)
+        if: needs.checks.outputs.estado == 'ausente'
+        env:
+          VERSION: ${{ inputs.version }}
+        run: npm stage publish "$RUNNER_TEMP/paquete/enrolamiento-$VERSION.tgz" --access public --provenance --dry-run
+
+  release:
+    name: Stage on npm, tag and draft the release
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Espera a un revisor obligatorio. La clave de la App es un secreto de este environment: no existe antes de la
+    # aprobación ni en ningún otro job. npm acepta la publicación de confianza solo desde este environment.
+    environment: release
+    permissions:
+      id-token: write # la publicación de confianza de npm y la procedencia
+    steps:
+      # El environment ya admite solo `main`. El commit es github.sha, el de la ejecución; tiene que ser el que
+      # `verify` probó.
+      - name: The run is on main, on the tested commit
+        env:
+          SHA: ${{ github.sha }}
+          SHA_PROBADO: ${{ needs.verify.outputs.sha }}
+        run: |
+          if [ "$GITHUB_REF" != 'refs/heads/main' ]; then
+            echo '::error::Corra el flujo sobre main («Use workflow from: main»).'
+            exit 1
+          fi
+          if [ "$SHA" != "$SHA_PROBADO" ]; then
+            echo "::error::El commit de la ejecución ($SHA) no es el que probó verify ($SHA_PROBADO)."
+            exit 1
+          fi
+      # Primero lo que puede fallar por configuración, antes de lo irreversible. Fijada por commit: este paso recibe
+      # la clave privada de la App. Si la App no está instalada en este repositorio o la instalación no tiene
+      # `contents: write`, GitHub no emite el token (422) y el job falla acá, sin publicar nada. El token vence en una
+      # hora y el paso posterior de la acción lo revoca al terminar el job.
+      - name: Installation token of the tag App
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          # Solo este repositorio y solo contenido, aunque la App llegue a estar instalada en otro.
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+      # No se mira el campo `permissions` de la respuesta: con un token de instalación, GitHub lo informa todo en
+      # false. El permiso de escritura lo prueba que el paso anterior obtuvo el token.
+      - name: The token reaches only this repository
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          repositorios="$(gh api /installation/repositories --jq '[.repositories[].full_name] | join(" ")')"
+          if [ "$repositorios" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::El token tendría que alcanzar solo a $GITHUB_REPOSITORY, y alcanza a: $repositorios."
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: paquete
+          path: ${{ runner.temp }}/paquete
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: herramientas
+          path: ${{ runner.temp }}/herramientas
+      - name: The package is the one verify checked
+        env:
+          VERSION: ${{ inputs.version }}
+          INTEGRIDAD: ${{ needs.verify.outputs.integridad }}
+        run: |
+          archivo="$RUNNER_TEMP/paquete/enrolamiento-$VERSION.tgz"
+          if [ "sha512-$(openssl dgst -sha512 -binary "$archivo" | base64 -w0)" != "$INTEGRIDAD" ]; then
+            echo '::error::El .tgz no es el que comprobó verify.'
+            exit 1
+          fi
+      # Fijada por commit: este job publica el paquete.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24 # staged publishing needs Node >= 22.14 and npm >= 11.15.0
           registry-url: 'https://registry.npmjs.org'
-      - name: The tag is the version in package.json
-        run: |
-          version="$(node -p "require('./package.json').version")"
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::The tag $GITHUB_REF_NAME does not match package.json version $version."
-            exit 1
-          fi
       - name: npm is recent enough for staged publishing
         run: |
-          node -e "const [a,b,c]=process.argv[1].split('.').map(Number); if (a<11||(a===11&&b<15)) { console.error('npm '+process.argv[1]+' is older than 11.15.0'); process.exit(1) }" "$(npm --version)"
-      - run: npm ci --ignore-scripts
-      - name: Generated code matches the contract
-        run: npm run generate && git diff --exit-code src/generated test/smoke/examples.generated.ts
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run test:smoke
-      - run: npm run check:package
-      - run: npm run test:package
-      - name: The CHANGELOG has the version with its date
-        run: node scripts/notas-de-version.mjs --verificar "${GITHUB_REF_NAME#v}"
-      - run: npm stage publish --access public
-
-  github-release:
-    name: Draft GitHub Release
-    needs: publish
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write # create the draft release
-    steps:
-      # Pinned by commit, same as publish: this job can write to the repository.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false # gh reads GH_TOKEN; git does not need the token
-      - name: Notes from the CHANGELOG section of the tag
-        run: node scripts/notas-de-version.mjs "${GITHUB_REF_NAME#v}" > notas.md
+          node -e "const [a,b]=process.argv[1].split('.').map(Number); if (a<11||(a===11&&b<15)) { console.error('npm '+process.argv[1]+' is older than 11.15.0'); process.exit(1) }" "$(npm --version)"
+      # El `.tgz`, no la carpeta: npm no corre ningún script del paquete y publica los bytes que probó la suite. La
+      # procedencia declara el commit de la ejecución (github.sha). Si npm ya tiene la versión de este commit (el job
+      # se cortó después de publicar), no publica de nuevo; si la tiene de otro, paquete-publicado.mjs falla. Una
+      # versión en espera no aprobada no se ve en el registro: ver RELEASING.md, «Cuando algo sale mal».
+      - name: Stage the package on npm
+        env:
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          estado="$(node "$RUNNER_TEMP/herramientas/paquete-publicado.mjs" "$VERSION" "$SHA")"
+          if [ "$estado" = 'mismo-commit' ]; then
+            echo "::notice::npm ya tiene enrolamiento@$VERSION de $SHA: no se publica de nuevo."
+            exit 0
+          fi
+          npm stage publish "$RUNNER_TEMP/paquete/enrolamiento-$VERSION.tgz" --access public --provenance
+      # Etiqueta anotada: primero el objeto de la etiqueta, después la referencia, reintentando ante errores de red y
+      # 5xx. Si la etiqueta ya existe sobre este commit (el job se cortó después de etiquetar), la deja; si existe
+      # sobre otro, falla y no la mueve.
+      - name: Create the annotated tag
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          node "$RUNNER_TEMP/herramientas/etiqueta-de-version.mjs" crear "v$VERSION" "$SHA" "enrolamiento $VERSION"
       - name: Create the draft release
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes-file notas.md
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          VERSION: ${{ inputs.version }}
+          NOTAS: ${{ needs.verify.outputs.notas }}
+        run: |
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json tagName > /dev/null 2>&1; then
+            echo "::notice::El GitHub Release v$VERSION ya existe: no se crea otro."
+            exit 0
+          fi
+          printf '%s\n' "$NOTAS" > "$RUNNER_TEMP/notas.md"
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "v$VERSION" --notes-file "$RUNNER_TEMP/notas.md"
