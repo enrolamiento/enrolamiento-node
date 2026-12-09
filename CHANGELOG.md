@@ -6,6 +6,11 @@ Todos los cambios relevantes de este paquete se anotan aquí. El formato sigue
 
 ## Sin publicar
 
+### Repositorio
+
+- `npm run preparar -- X.Y.Z` prepara una versión: sube la versión en `package.json`, `package-lock.json` y
+  `src/version.ts`, fecha la sección `## Sin publicar` del CHANGELOG y deja otra vacía arriba. No cambia el paquete.
+
 ## 0.8.0 - 2026-12-09
 
 ### Cambiado
