@@ -1,3 +1,5 @@
+import { leerJson } from './json.js';
+
 /** Raíz de todos los errores que lanza el SDK. */
 export class EnrolamientoError extends Error {
   override name = 'EnrolamientoError';
@@ -239,11 +241,14 @@ function separarSubcodigo(resto: string): { subcodigo: string | null; mensaje: s
   return conSubcodigo ? { subcodigo: conSubcodigo[1]!, mensaje: conSubcodigo[2]! } : { subcodigo: null, mensaje: resto };
 }
 
-/** El `Message` de un cuerpo JSON del framework, o `null` si el cuerpo no es un objeto JSON con `Message` de texto. */
+/**
+ * El `Message` de un cuerpo JSON del framework, o `null` si el cuerpo no es un objeto JSON con `Message` de texto. Un
+ * surrogate escapado sin pareja se lee como U+FFFD (U3), en el `Message` y en las claves: no cambia la familia.
+ */
 function mensajeDeFramework(cuerpo: string): string | null {
   if (!recortar(cuerpo).startsWith('{')) return null;
   try {
-    const json: unknown = JSON.parse(cuerpo);
+    const json: unknown = leerJson(cuerpo);
     if (typeof json === 'object' && json !== null && 'Message' in json && typeof json.Message === 'string') {
       return json.Message;
     }

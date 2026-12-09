@@ -2,8 +2,9 @@
 // cliente con un `fetch` simulado y `webhooks.verificar`/`webhooks.firmar`. Cómo se lee cada archivo está en el
 // README de ese repositorio, «Cómo se leen los vectores».
 //
-// ENROLAMIENTO_VECTORES apunta a la carpeta `vectors/` de un checkout fijado a una etiqueta (hoy `vectors-v2`); sin
-// la variable, la prueba se salta:
+// ENROLAMIENTO_VECTORES apunta a la carpeta `vectors/` de un checkout fijado (ver .github/workflows/ci.yml); sin la
+// variable, la prueba se salta. Lee el formato 2 (`cuerpoBase64`, `esperado.datos`) y el corpus de UTF-8, y rechaza una
+// `version` o una clave que no conoce (test/formato-de-vectores.ts):
 //
 //   ENROLAMIENTO_VECTORES=../sdk-conformance/vectors npm run test:conformance
 
@@ -12,13 +13,12 @@ import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as sdk from '../src/index.js';
 import { Enrolamiento, EnrolamientoError, ErrorDeApi, ErrorDeFirma, webhooks } from '../src/index.js';
+import { type ArchivoDeCasos, casosDe, casosDelCorpus, cuerpoSimulado } from './formato-de-vectores.js';
 
 const CARPETA = process.env.ENROLAMIENTO_VECTORES ? resolve(process.env.ENROLAMIENTO_VECTORES) : null;
 /** Las credenciales dan lo mismo: un par fijo, nunca el entorno. */
 const USUARIO = '11111111-1';
 const APIKEY = 'apikey-de-prueba';
-/** Los formatos de archivo que este ejecutor entiende. */
-const VERSION_DEL_FORMATO = 1;
 /** Paso del reloj simulado en los reintentos: muy por debajo del tiempo de espera de un intento (65 s). */
 const PASO_DEL_RELOJ_MS = 1000;
 /** Tope de pasos: la espera más larga de los vectores (60 s más hasta 10 s al azar) cabe con holgura. */
@@ -36,6 +36,7 @@ interface RespuestaSimulada {
   status?: number;
   cabeceras?: Cabeceras;
   cuerpo?: string;
+  cuerpoBase64?: string;
 }
 interface EntradaDeLlamada {
   operacion: string;
@@ -62,6 +63,8 @@ type EntradaDeReintento = EntradaDeLlamada & { opcionesDelCliente?: Record<strin
 interface EsperadoDeReintento {
   intentos: number;
   lanza?: string;
+  /** Formato 2: el valor que devolvió la llamada, si terminó bien. */
+  datos?: unknown;
 }
 interface EntradaDeWebhook {
   cuerpoBase64: string;
@@ -72,13 +75,8 @@ interface EntradaDeWebhook {
 }
 type EsperadoDeWebhook = { valido: true; evento: unknown } | { valido: false; error: string };
 
-function leer<E, S>(archivo: string): Caso<E, S>[] {
-  const vectores = JSON.parse(readFileSync(join(CARPETA!, archivo), 'utf8')) as { version: number; casos: Caso<E, S>[] };
-  if (vectores.version !== VERSION_DEL_FORMATO) {
-    throw new Error(`${archivo}: formato ${vectores.version}; este ejecutor entiende el ${VERSION_DEL_FORMATO}`);
-  }
-  if (vectores.casos.length === 0) throw new Error(`${archivo}: no trae casos`);
-  return vectores.casos;
+function leer<E, S>(archivo: ArchivoDeCasos): Caso<E, S>[] {
+  return casosDe<Caso<E, S>>(archivo, JSON.parse(readFileSync(join(CARPETA!, archivo), 'utf8')));
 }
 
 interface PedidoVisto {
@@ -90,7 +88,7 @@ interface PedidoVisto {
 
 /**
  * Llama a `entrada.metodo` con un cliente cuyo `fetch` devuelve `respuestas` en orden, una por intento. Devuelve
- * los pedidos que llegaron a la red y lo que lanzó el SDK (`null` si terminó bien).
+ * los pedidos que llegaron a la red, lo que lanzó el SDK (`null` si terminó bien) y lo que devolvió.
  */
 async function llamar(
   entrada: EntradaDeLlamada,
@@ -98,7 +96,7 @@ async function llamar(
   esperarLlamada: (llamada: Promise<unknown>) => Promise<void> = async (llamada) => {
     await llamada;
   },
-): Promise<{ pedidos: PedidoVisto[]; error: unknown }> {
+): Promise<{ pedidos: PedidoVisto[]; error: unknown; datos: unknown }> {
   const pedidos: PedidoVisto[] = [];
   let agotada = false;
   const fetchSimulado = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -109,7 +107,7 @@ async function llamar(
       throw new TypeError('secuencia de respuestas agotada');
     }
     if (respuesta.red) throw new TypeError('fetch failed');
-    return new Response(respuesta.cuerpo ?? '', { status: respuesta.status, headers: respuesta.cabeceras ?? {} });
+    return new Response(cuerpoSimulado(respuesta), { status: respuesta.status, headers: respuesta.cabeceras ?? {} });
   };
   const deCliente: Record<string, unknown> = { usuario: USUARIO, apikey: APIKEY, fetch: fetchSimulado, ...opciones };
   if (ambiente !== null) deCliente.ambiente = ambiente;
@@ -118,16 +116,17 @@ async function llamar(
   if (typeof metodo !== 'function') throw new Error(`El cliente no tiene el método ${entrada.metodo} (${entrada.operacion})`);
 
   let error: unknown = null;
+  let datos: unknown;
   const llamada = (async () => {
     try {
-      await (metodo as (params: Params) => Promise<unknown>)(entrada.params);
+      datos = await (metodo as (params: Params) => Promise<unknown>)(entrada.params);
     } catch (e) {
       error = e;
     }
   })();
   await esperarLlamada(llamada);
   expect(agotada, 'el SDK pidió más respuestas que las simuladas').toBe(false);
-  return { pedidos, error };
+  return { pedidos, error, datos };
 }
 
 /** Comprueba que el SDK lanzó un error de la clase `clase`, exportada y dentro de `EnrolamientoError`. */
@@ -234,13 +233,34 @@ async function conRelojSimulado(llamada: Promise<unknown>): Promise<void> {
 }
 
 async function correrReintento({ entrada, esperado }: Caso<EntradaDeReintento, EsperadoDeReintento>): Promise<void> {
-  const { pedidos, error } = await llamar(entrada, { opciones: entrada.opcionesDelCliente, respuestas: entrada.respuestas }, conRelojSimulado);
+  const { pedidos, error, datos } = await llamar(entrada, { opciones: entrada.opcionesDelCliente, respuestas: entrada.respuestas }, conRelojSimulado);
   expect(pedidos).toHaveLength(esperado.intentos);
   if (esperado.lanza === undefined) {
     expect(error).toBeNull();
   } else {
     esperarClase(error, esperado.lanza);
   }
+  // Comparado como JSON: el orden de las claves no importa, y un `undefined` no puede pasar por un valor.
+  if (Object.hasOwn(esperado, 'datos')) expect(datos).toStrictEqual(esperado.datos);
+}
+
+/**
+ * Un caso del corpus de UTF-8 (U1), por el camino real del SDK: un 500 con esos bytes, y el cuerpo del error, que es
+ * el texto tal como lo decodificó el SDK, BOM incluido (el corpus no lo quita: eso es U2).
+ */
+async function decodificadoPorElSdk(bytes: Uint8Array<ArrayBuffer>): Promise<number[]> {
+  const cliente = new Enrolamiento({
+    usuario: USUARIO,
+    apikey: APIKEY,
+    maxReintentos: 0,
+    fetch: async () => new Response(bytes, { status: 500 }),
+  });
+  const error: unknown = await cliente.certificaciones.v1.consultar({ rut: USUARIO }).then(
+    () => null,
+    (e: unknown) => e,
+  );
+  expect(error).toBeInstanceOf(ErrorDeApi);
+  return Array.from((error as ErrorDeApi).cuerpo, (caracter) => caracter.codePointAt(0)!);
 }
 
 /** El valor de la cabecera `nombre`, sin distinguir mayúsculas. */
@@ -307,6 +327,18 @@ if (CARPETA === null) {
       '%s',
       (_nombre, caso) => correrError(caso),
     );
+  });
+
+  describe('utf8-corpus.json', () => {
+    test('cada caso, decodificado por el SDK, da los code points del oráculo', async () => {
+      const casos = casosDelCorpus(JSON.parse(readFileSync(join(CARPETA, 'utf8-corpus.json'), 'utf8')));
+      const distintos: { id: number; sdk: number[]; oraculo: number[] }[] = [];
+      for (const caso of casos) {
+        const puntos = await decodificadoPorElSdk(new Uint8Array(Buffer.from(caso.bytesBase64, 'base64')));
+        if (JSON.stringify(puntos) !== JSON.stringify(caso.esperado)) distintos.push({ id: caso.id, sdk: puntos, oraculo: caso.esperado });
+      }
+      expect(distintos.slice(0, 10), `${distintos.length} de ${casos.length} casos distintos`).toEqual([]);
+    });
   });
 
   describe('reintentos.json', () => {

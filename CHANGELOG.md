@@ -4,6 +4,28 @@ Todos los cambios relevantes de este paquete se anotan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones siguen
 [Versionado Semántico](https://semver.org/lang/es/).
 
+## 0.8.0 - 2026-12-09
+
+### Cambiado
+
+- **Un surrogate escapado sin pareja se lee como U+FFFD.** En un texto o una clave del JSON de una respuesta 2xx, cada
+  escape `\uD800`–`\uDFFF` sin pareja (`"\ud800"`, un bajo suelto, un par invertido, un alto al final) llega como
+  U+FFFD; hasta la 0.7.0 llegaba crudo, como un texto mal formado que, por ejemplo, `encodeURIComponent` rechaza. Un
+  par alto y bajo (`"\ud83d\ude00"`) sigue siendo su carácter, y `"\\ud800"` (la barra escapada) sigue siendo el
+  texto literal `\ud800`. Lo mismo en el `Message` de `ErrorDeFramework` y de `ErrorDeAutenticacion`. Nunca vuelve
+  error una respuesta que era éxito ni cambia la familia de un error, y `cuerpo` sigue trayendo el cuerpo tal como
+  llegó. Es la regla U3 de la sección 5 de las pautas de
+  [enrolamiento/sdk-conformance](https://github.com/enrolamiento/sdk-conformance/blob/main/GUIDELINES.md), la misma
+  para todos los SDK oficiales.
+
+### Repositorio
+
+- El ejecutor de conformidad lee el formato 2 de los vectores (`cuerpoBase64` y `esperado.datos`), rechaza una
+  `version` o una clave que no conoce, y corre el corpus de UTF-8 (`utf8-corpus.json`) contra el decodificador del
+  SDK. La CI lo corre contra un commit de `main` de sdk-conformance, hasta que exista la etiqueta `vectors-v3`.
+- Pruebas de propiedades con [fast-check](https://fast-check.dev), fijado como dependencia de desarrollo. No cambia
+  el paquete.
+
 ## 0.7.0 - 2026-12-06
 
 ### Cambiado

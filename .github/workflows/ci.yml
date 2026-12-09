@@ -39,13 +39,16 @@ jobs:
         if: matrix.node == 22
         run: npm run test:package
       # Al final: la carpeta de los vectores no debe estar en el árbol cuando corre `npm test` (vitest tomaría
-      # sus pruebas). Fijado a la etiqueta, nunca a main; subir de etiqueta es un cambio del SDK.
-      - name: Conformance vectors (vectors-v2)
+      # sus pruebas). Fijado a una etiqueta, nunca a main; subir de etiqueta es un cambio del SDK.
+      # PROVISORIO: fijado por SHA al commit de main de sdk-conformance que trae el formato 2 y el corpus de UTF-8
+      # (U1 a U5), porque `vectors-v3` todavía no existe. Cuando exista, cambie `ref` a `vectors-v3` (y el nombre del
+      # paso), en el mismo cambio que sube el pin.
+      - name: Conformance vectors (sdk-conformance a34c49a, before vectors-v3)
         if: matrix.node == 22
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: enrolamiento/sdk-conformance
-          ref: vectors-v2
+          ref: a34c49a32732083257acf3a92c2ec21b8dae8bba
           path: sdk-conformance
           persist-credentials: false
       - name: Conformance

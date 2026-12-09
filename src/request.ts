@@ -7,6 +7,7 @@ import {
   errorDeCuerpoNoJson,
   errorDeRespuesta,
 } from './errors.js';
+import { leerJson } from './json.js';
 import { decidirReintento } from './retry.js';
 import { VERSION } from './version.js';
 
@@ -544,13 +545,14 @@ function describir(valor: unknown): string {
  * El cuerpo de una respuesta 2xx (sdk-conformance, GUIDELINES §5 «Un 2xx que no es JSON»). Sin un BOM del comienzo,
  * uno solo, y sin el blanco de JSON (espacio, `\t`, `\n`, `\r`), vacío es «sin datos»: `undefined`. Si no, el cuerpo
  * sin ese BOM tiene que ser exactamente un valor JSON, también un escalar (`"texto"`, `true`, `42`, `null`); si no lo
- * es, lanza `errorDeCuerpoNoJson` con el cuerpo completo, BOM incluido.
+ * es, lanza `errorDeCuerpoNoJson` con el cuerpo completo, BOM incluido. Un surrogate escapado sin pareja, en un texto o
+ * en una clave, se lee como U+FFFD (U3): nunca vuelve error un JSON válido.
  */
 function leerDatos(op: Operacion, respuesta: Response, texto: string): unknown {
   const sinBom = texto.startsWith('\uFEFF') ? texto.slice(1) : texto;
   if (SOLO_BLANCO_DE_JSON.test(sinBom)) return undefined;
   try {
-    return JSON.parse(sinBom);
+    return leerJson(sinBom);
   } catch {
     throw errorDeCuerpoNoJson(op.id, respuesta.status, respuesta.headers, texto);
   }

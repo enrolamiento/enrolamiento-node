@@ -38,6 +38,8 @@ antes de repetirla. El SDK **nunca** lo reintenta, en ninguna operación: envía
   resuelve con `undefined`.
 - Se ignora un BOM al comienzo, uno solo. U+00A0, NUL o U+2003 antes del JSON lo vuelven un cuerpo que no es JSON.
 - El cuerpo se lee como UTF-8; un byte que no es UTF-8 válido se lee como U+FFFD.
+- Un escape `\uD800`–`\uDFFF` sin pareja, en un texto o una clave del JSON, se lee como U+FFFD; un par alto y bajo
+  es su carácter. Vale también en el `Message` de un error del framework. `cuerpo` trae el cuerpo tal como llegó.
 
 ### `mensaje` nunca trae HTML
 
