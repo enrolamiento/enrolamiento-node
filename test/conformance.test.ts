@@ -2,7 +2,7 @@
 // cliente con un `fetch` simulado y `webhooks.verificar`/`webhooks.firmar`. Cómo se lee cada archivo está en el
 // README de ese repositorio, «Cómo se leen los vectores».
 //
-// ENROLAMIENTO_VECTORES apunta a la carpeta `vectors/` de un checkout fijado a una etiqueta (hoy `vectors-v1`); sin
+// ENROLAMIENTO_VECTORES apunta a la carpeta `vectors/` de un checkout fijado a una etiqueta (hoy `vectors-v2`); sin
 // la variable, la prueba se salta:
 //
 //   ENROLAMIENTO_VECTORES=../sdk-conformance/vectors npm run test:conformance
