@@ -160,7 +160,7 @@ después de guardar una clave nueva y después de cambiar la regla de etiquetas.
 la misma acción y las mismas entradas, comprueba que alcanza solo a este repositorio, crea la etiqueta anotada
 `v0.0.0-prueba.<número de la corrida>` sobre el commit de `main` con el mismo script, comprueba que existe y la borra,
 aunque un paso anterior haya fallado. No publica nada: en este repositorio una etiqueta no es una publicación (la
-etiqueta de prueba dispara la integración continua, que no publica). Si falla en «Installation token of the tag App»,
+etiqueta de prueba dispara `ci.yml`, cuyos jobs se saltean para las etiquetas `v0.0.0-prueba.<n>`). Si falla en «Installation token of the tag App»,
 la clave, la variable `RELEASE_APP_CLIENT_ID` o la instalación de la App están mal; si falla al crear o borrar la
 etiqueta, mire la regla de etiquetas: su única excepción tiene que ser la App. Corríjalo y vuelva a correrlo.
 
