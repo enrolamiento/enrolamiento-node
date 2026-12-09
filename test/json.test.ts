@@ -146,6 +146,18 @@ describe('leerJson: una fila por caso de U3', () => {
     }
   });
 
+  test('un arreglo se recorre por sus índices, sin pedir sus claves', () => {
+    const espia = vi.spyOn(Object, 'keys');
+    try {
+      const arreglo = [ALTO, [BAJO, 'x'], 1];
+      expect(sinSurrogatesSueltos(arreglo)).toBe(arreglo);
+      expect(arreglo).toEqual([FFFD, [FFFD, 'x'], 1]);
+      expect(espia).not.toHaveBeenCalled();
+    } finally {
+      espia.mockRestore();
+    }
+  });
+
   test('reparar un valor ya creado: textos, claves y anidados', () => {
     expect(sinSurrogatesSueltos(ALTO)).toBe(FFFD);
     expect(sinSurrogatesSueltos([BAJO, [ALTO + BAJO]])).toEqual([FFFD, ['\u{10000}']]);

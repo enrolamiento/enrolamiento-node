@@ -57,6 +57,22 @@ fila de esta tabla en el mismo cambio.
 | `@types/node` | 22.x | Los tipos siguen al piso de `engines.node` (`>=22.12`): con un major más nuevo, el código compilaría contra APIs que Node 22 no tiene. | Suba el piso de `engines.node`; entonces se retiene en el major del piso nuevo. |
 | `@stoplight/prism-*` | 5.14.2 y los `overrides` | Ver «Prism y `overrides`». | El piso de `engines.node` llegue a 24.18, o Prism vuelva a funcionar en Node 22. |
 
+## Pruebas de mutación
+
+`src/json.ts` (la lectura tolerante del JSON, U3) tiene pruebas de mutación con Stryker: el flujo `Mutation`
+corre en cada pull request que toca ese archivo, sus pruebas (`test/json.test.ts` y las de conformidad), la
+configuración (`stryker.config.mjs`, `vitest.stryker.config.mjs`) o el propio flujo, y a mano desde **Actions**,
+con otro umbral en `umbral`. Corta si el puntaje de mutación baja de 90; el puntaje queda en el resumen del job.
+
+```sh
+ENROLAMIENTO_VECTORES=../sdk-conformance/vectors npx stryker run   # reporte en reports/mutation/
+UMBRAL_DE_MUTACION=95 npx stryker run                               # otro umbral (entero de 0 a 100)
+```
+
+Sin `ENROLAMIENTO_VECTORES` las pruebas de conformidad se saltan y el puntaje puede bajar. Las de rendimiento de
+`test/json.test.ts` no corren bajo Stryker: la instrumentación cambia los tiempos. Un mutante que sobrevive se mata
+con una prueba; no se excluye para llegar al número, salvo que sea equivalente y lo diga un comentario.
+
 ## Flujos programados
 
 El flujo semanal `Contract drift` compara el contrato publicado con la copia del repositorio. GitHub desactiva los
