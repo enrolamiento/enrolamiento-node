@@ -61,7 +61,7 @@ fila de esta tabla en el mismo cambio.
 
 `src/json.ts` (la lectura tolerante del JSON, U3) tiene pruebas de mutación con Stryker: el flujo `Mutation`
 corre en cada pull request que toca ese archivo, sus pruebas (`test/json.test.ts` y las de conformidad), la
-configuración (`stryker.config.mjs`, `vitest.stryker.config.mjs`) o el propio flujo, y a mano desde **Actions**,
+configuración (`stryker.config.mjs`, `vitest.stryker.config.mjs`), `package-lock.json` o el propio flujo, y a mano desde **Actions**,
 con otro umbral en `umbral`. Corta si el puntaje de mutación baja de 90; el puntaje queda en el resumen del job.
 
 ```sh
@@ -72,6 +72,11 @@ UMBRAL_DE_MUTACION=95 npx stryker run                               # otro umbra
 Sin `ENROLAMIENTO_VECTORES` las pruebas de conformidad se saltan y el puntaje puede bajar. Las de rendimiento de
 `test/json.test.ts` no corren bajo Stryker: la instrumentación cambia los tiempos. Un mutante que sobrevive se mata
 con una prueba; no se excluye para llegar al número, salvo que sea equivalente y lo diga un comentario.
+
+Stryker 10.1.1 fija `minimatch` ~10.2 y, por `typed-rest-client`, `qs` 6.15.1, las dos con avisos de seguridad sin
+corrección en esas líneas. `overrides` las lleva a `minimatch` 11.0.12 (solo dentro de `@stryker-mutator/core`) y a
+`qs` 6.17.1. Se quitan cuando Stryker publique una versión que ya las traiga; al subir Stryker, se comprueba que el
+puntaje no cambie.
 
 ## Flujos programados
 
