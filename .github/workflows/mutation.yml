@@ -10,6 +10,8 @@ on:
       - test/formato-de-vectores.ts
       - stryker.config.mjs
       - vitest.stryker.config.mjs
+      # Una subida de Stryker o de sus dependencias también pasa por la puerta.
+      - package-lock.json
       - .github/workflows/mutation.yml
   workflow_dispatch:
     inputs:
