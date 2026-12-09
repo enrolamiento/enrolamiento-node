@@ -12,6 +12,12 @@ updates:
       # Van fijados con `overrides` en package.json, y una subida pide
       # Node 24.18: rompe `npm ci` en Node 22 con EBADENGINE.
       - dependency-name: "@stoplight/prism-*"
+      # openapi-typescript 7 exige TypeScript 5 (peer "^5.x"): un major choca con ERESOLVE.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # Los tipos siguen a engines.node (>=22.12): con @types/node 23+ aparecerían APIs que Node 22 no tiene.
+      - dependency-name: "@types/node"
+        versions: [">=23"]
 
   # release.yml fija las acciones por SHA con un comentario `# vN`:
   # Dependabot actualiza el SHA y el comentario juntos.

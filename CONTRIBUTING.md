@@ -46,6 +46,17 @@ corra los dos, revise el diff y publique una versión con su entrada en `CHANGEL
 exigen Node 24.18 o posterior, y `npm ci` en Node 22 imprime advertencias `EBADENGINE`. `overrides` rige solo en
 este repositorio, no en quien instala el paquete.
 
+## Dependencias retenidas
+
+`.github/dependabot.yml` excluye estas subidas. Cuando se cumpla la condición, quite la exclusión del archivo y la
+fila de esta tabla en el mismo cambio.
+
+| Paquete | Se queda en | Motivo | Se levanta cuando |
+|---|---|---|---|
+| `typescript` | 5.x | `openapi-typescript` 7 declara `typescript` `^5.x` como peer: con un major, `npm ci` falla con `ERESOLVE`. | Una versión de `openapi-typescript` acepte ese major. |
+| `@types/node` | 22.x | Los tipos siguen al piso de `engines.node` (`>=22.12`): con un major más nuevo, el código compilaría contra APIs que Node 22 no tiene. | Suba el piso de `engines.node`; entonces se retiene en el major del piso nuevo. |
+| `@stoplight/prism-*` | 5.14.2 y los `overrides` | Ver «Prism y `overrides`». | El piso de `engines.node` llegue a 24.18, o Prism vuelva a funcionar en Node 22. |
+
 ## Flujos programados
 
 El flujo semanal `Contract drift` compara el contrato publicado con la copia del repositorio. GitHub desactiva los
