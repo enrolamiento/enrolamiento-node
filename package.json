@@ -56,7 +56,8 @@
     "test:smoke": "vitest run --dir test/smoke",
     "typecheck": "tsc -p tsconfig.test.json",
     "check:package": "npm run build && publint --strict && attw --pack --profile esm-only",
-    "test:package": "vitest run test/package.test.ts test/readme.test.ts"
+    "test:package": "vitest run test/package.test.ts test/readme.test.ts",
+    "preparar": "node scripts/preparar-version.mjs"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",

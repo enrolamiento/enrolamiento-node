@@ -2,10 +2,14 @@
 
 Para quien mantiene el SDK. Cómo se trabaja en el repositorio está en [CONTRIBUTING.md](CONTRIBUTING.md).
 
-1. Suba `version` en `package.json` y `src/version.ts` (una prueba exige que coincidan) y agregue su entrada en
-   `CHANGELOG.md`, con la fecha del día en que etiqueta: `## X.Y.Z - AAAA-MM-DD`. Si la fecha cambia antes de
-   etiquetar, corríjala en un commit. El flujo `Release` falla antes de publicar si el título todavía dice
-   «Sin publicar» o no trae fecha (`node scripts/notas-de-version.mjs --verificar X.Y.Z`).
+1. Con `main` al día, en una rama, corra `npm run preparar -- X.Y.Z`. Sube `version` en `package.json`,
+   `package-lock.json` y `src/version.ts` (una prueba exige que coincidan), cambia el título `## Sin publicar` del
+   `CHANGELOG.md` por `## X.Y.Z - AAAA-MM-DD`, con la fecha de hoy en UTC, y deja arriba una sección
+   `## Sin publicar` vacía para lo que venga después: no hay que reabrirla a mano al publicar. No commitea: revise
+   el diff y commitéelo. Falla sin tocar nada si la versión no es `X.Y.Z` o no es mayor que la actual, si el
+   CHANGELOG no tiene la sección `## Sin publicar` o la tiene vacía (no hay nada que publicar), o si ya tiene la
+   versión. Si la fecha cambia antes de etiquetar, corríjala en un commit. El flujo `Release` falla antes de
+   publicar si el título de la versión no trae fecha (`node scripts/notas-de-version.mjs --verificar X.Y.Z`).
 2. Si cambió `assets/respaldo-de-ejemplo.zip`, valide el respaldo de ejemplo con el procedimiento interno de respaldos
    antes de etiquetar, con el bloque `respaldo` del aviso como lo esperado: tiene que pasar todas las reglas, con
    solo el aviso de que los XML no traen firma. Es un paso manual, a propósito: ese procedimiento no es parte de

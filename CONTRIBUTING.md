@@ -14,7 +14,14 @@ npm run contract:pull     # baja el contrato publicado a contract/openapi.json
 npm run generate          # regenera src/generated y los ejemplos del humo desde el contrato
 npm run respaldo:armar    # rearma assets/respaldo-de-ejemplo.zip, el respaldo que entrega `webhooks enviar`
 npm run respaldo:armar -- --todos  # además, uno por RUT sintético en assets/respaldos-de-ejemplo/
+npm run preparar -- X.Y.Z  # prepara una versión: el paso 1 de RELEASING.md
 ```
+
+## El CHANGELOG
+
+`CHANGELOG.md` siempre tiene arriba una sección `## Sin publicar`: cada cambio que note quien usa el paquete agrega
+ahí su entrada, en el mismo commit. Entre versiones puede estar vacía. Al preparar una versión,
+`npm run preparar -- X.Y.Z` la fecha como `## X.Y.Z - AAAA-MM-DD` y deja otra `## Sin publicar` vacía arriba.
 
 ## La documentación
 
