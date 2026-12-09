@@ -2,7 +2,7 @@
 // cliente con un `fetch` simulado y `webhooks.verificar`/`webhooks.firmar`. Cómo se lee cada archivo está en el
 // README de ese repositorio, «Cómo se leen los vectores».
 //
-// ENROLAMIENTO_VECTORES apunta a la carpeta `vectors/` de un checkout fijado (ver .github/workflows/ci.yml); sin la
+// ENROLAMIENTO_VECTORES apunta a la carpeta `vectors/` de un checkout fijado (ver .github/workflows/verify.yml); sin la
 // variable, la prueba se salta. Lee el formato 2 (`cuerpoBase64`, `esperado.datos`) y el corpus de UTF-8, y rechaza una
 // `version` o una clave que no conoce (test/formato-de-vectores.ts):
 //

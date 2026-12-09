@@ -78,6 +78,13 @@ corrección en esas líneas. `overrides` las lleva a `minimatch` 11.0.12 (solo d
 `qs` 6.17.1. Se quitan cuando Stryker publique una versión que ya las traiga; al subir Stryker, se comprueba que el
 puntaje no cambie.
 
+## La integración continua
+
+Los pasos de verificación están una sola vez, en `.github/workflows/verify.yml`, un flujo reutilizable
+(`workflow_call`) que recibe la versión de Node. `ci.yml` lo llama en cada push y pull request, una vez por cada
+versión de su matriz (22.12.0, el piso de `engines.node`, 22, 24 y 26); el humo, las comprobaciones del paquete y
+la conformidad corren solo en Node 22. Un paso nuevo de verificación va en `verify.yml`, no en `ci.yml`.
+
 ## Flujos programados
 
 El flujo semanal `Contract drift` compara el contrato publicado con la copia del repositorio. GitHub desactiva los

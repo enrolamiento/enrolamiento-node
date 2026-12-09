@@ -1,0 +1,70 @@
+name: Verify
+
+# La verificación del SDK en una versión de Node, para llamarla desde otro flujo
+# (`uses: ./.github/workflows/verify.yml`): hoy la llama ci.yml, una vez por cada versión de su matriz. Es la
+# lista de pasos que tiene que pasar un commit para publicarse; se escribe una sola vez, acá.
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: Versión de Node para setup-node (por ejemplo 22.12.0, 22 o 24).
+        required: true
+        type: string
+      completa:
+        description: >-
+          Además, el humo contra Prism, publint y attw, el paquete empaquetado y los bloques de código del README, y
+          los vectores de conformidad. La CI los corre en una sola versión de Node.
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Contract in canonical format
+        run: node scripts/pull-contract.mjs --from contract/openapi.json && git diff --exit-code contract/
+      - run: npm run generate && git diff --exit-code src/generated test/smoke/examples.generated.ts
+      - run: npm run typecheck
+      - run: npm test
+      # Lo mismo que comprueba release.yml antes de publicar: la versión de package.json tiene su sección fechada en
+      # el CHANGELOG. Entre versiones también vale: la sección pendiente es `## Sin publicar`, sin versión.
+      - name: The CHANGELOG has the package.json version with its date
+        run: node scripts/notas-de-version.mjs --verificar "$(node -p "require('./package.json').version")"
+      - name: Smoke test against Prism
+        if: inputs.completa
+        run: npm run test:smoke
+      - run: npm run build
+      - name: Package checks (publint, attw)
+        if: inputs.completa
+        run: npm run check:package
+      - name: Packed package and README code blocks
+        if: inputs.completa
+        run: npm run test:package
+      # Al final: la carpeta de los vectores no debe estar en el árbol cuando corre `npm test` (vitest tomaría
+      # sus pruebas). Fijado a una etiqueta, nunca a main; subir de etiqueta es un cambio del SDK.
+      - name: Conformance vectors (vectors-v3)
+        if: inputs.completa
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: enrolamiento/sdk-conformance
+          ref: vectors-v3
+          path: sdk-conformance
+          persist-credentials: false
+      - name: Conformance
+        if: inputs.completa
+        run: npm run test:conformance
+        env:
+          ENROLAMIENTO_VECTORES: sdk-conformance/vectors
