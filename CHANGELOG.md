@@ -6,6 +6,8 @@ Todos los cambios relevantes de este paquete se anotan aquí. El formato sigue
 
 ## Sin publicar
 
+## 0.9.0 - 2026-12-10
+
 Las conductas que fijan las pautas comunes de los SDK oficiales con los vectores `vectors-v4`
 ([GUIDELINES.md](https://github.com/enrolamiento/sdk-conformance/blob/vectors-v4/GUIDELINES.md)), iguales en todos los SDK.
 
@@ -34,7 +36,7 @@ Las conductas que fijan las pautas comunes de los SDK oficiales con los vectores
   sin decodificar y el `User-Agent`. La CI lo corre contra un commit de la rama `vectors-v4` de sdk-conformance, hasta
   que exista la etiqueta.
 - `npm run preparar -- X.Y.Z` prepara una versión: sube la versión en `package.json`, `package-lock.json` y
-  `src/version.ts`, fecha la sección `## Sin publicar` del CHANGELOG y deja otra vacía arriba. No cambia el paquete.
+  `src/version.ts`, pone la fecha en la sección de lo pendiente del CHANGELOG y deja otra vacía arriba. No cambia el paquete.
 
 ## 0.8.0 - 2026-12-09
 
