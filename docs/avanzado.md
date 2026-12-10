@@ -21,6 +21,11 @@ Un segundo argumento, opcional, cambia las opciones de esa llamada:
 | `signal` | Un `AbortSignal` para cancelar la llamada. Lo cancelado no se reintenta. |
 | `cabeceras` | Cabeceras que se suman al pedido. |
 
+Las `cabeceras` de la llamada ganan a las del cliente; una con valor `null` no se envía. No reemplazan `Authorization`
+ni `Content-Type`, y un `User-Agent` suyo no reemplaza el del SDK: va detrás, separado por un espacio
+(`enrolamiento-node/<VERSION> mi-erp/2.3`). Un valor con un salto de línea, un carácter de control (salvo el tabulador) o
+uno sobre U+00FF lanza `ErrorDeConfiguracion` sin enviar el pedido.
+
 ## Opciones del cliente
 
 El cliente lee las credenciales de `ENROLAMIENTO_USUARIO` y `ENROLAMIENTO_APIKEY`, o de las opciones `usuario` y

@@ -166,6 +166,34 @@ describe('arma el pedido', () => {
     expect(f.pedidos[0]!.cabeceras.get('Authorization')).toBe(BASIC);
   });
 
+  test('el User-Agent de las cabeceras va detrás del del SDK, separado por un espacio (GUIDELINES §11)', async () => {
+    const propio = `enrolamiento-node/${VERSION}`;
+    const userAgent = async (delCliente: Record<string, string> | undefined, delPedido: Record<string, string> | undefined) => {
+      const f = fetchFalso();
+      await cliente(f, delCliente === undefined ? {} : { cabeceras: delCliente }).pedir(operacion(), {}, delPedido === undefined ? {} : { cabeceras: delPedido });
+      return f.pedidos[0]!.cabeceras.get('User-Agent');
+    };
+    expect(await userAgent({ 'User-Agent': 'mi-erp/2.3' }, undefined)).toBe(`${propio} mi-erp/2.3`);
+    expect(await userAgent(undefined, { 'user-agent': 'mi-erp/2.3 (soporte)' })).toBe(`${propio} mi-erp/2.3 (soporte)`);
+    // El de la llamada gana al del cliente, como toda cabecera; el del SDK sigue primero.
+    expect(await userAgent({ 'User-Agent': 'cliente/1' }, { 'USER-AGENT': 'llamada/2' })).toBe(`${propio} llamada/2`);
+    // Sin el blanco de los extremos; vacío, no agrega nada.
+    expect(await userAgent({ 'User-Agent': ' \t mi-erp/2.3 \t' }, undefined)).toBe(`${propio} mi-erp/2.3`);
+    expect(await userAgent({ 'User-Agent': '' }, undefined)).toBe(propio);
+    expect(await userAgent({ 'User-Agent': '  ' }, undefined)).toBe(propio);
+  });
+
+  test('null en las cabeceras es una cabecera ausente; no pisa la del cliente', async () => {
+    const f = fetchFalso();
+    await cliente(f, { cabeceras: { 'X-Uno': 'cliente', 'User-Agent': 'mi-erp/2.3' } }).pedir(operacion(), {}, {
+      cabeceras: { 'X-Uno': null, 'X-Dos': null, 'User-Agent': null } as never,
+    });
+    const { cabeceras } = f.pedidos[0]!;
+    expect(cabeceras.get('X-Uno')).toBe('cliente');
+    expect(cabeceras.has('X-Dos')).toBe(false);
+    expect(cabeceras.get('User-Agent')).toBe(`enrolamiento-node/${VERSION} mi-erp/2.3`);
+  });
+
   test('las cabeceras del cliente y del pedido se suman; las del pedido ganan', async () => {
     const f = fetchFalso();
     await cliente(f, { cabeceras: { 'X-Uno': 'cliente', 'X-Dos': 'cliente' } }).pedir(operacion(), {}, {
@@ -296,9 +324,15 @@ describe('parámetros de cabecera', () => {
     expect(JSON.parse(String(f.pedidos[0]!.cuerpo))).toEqual({ Contrasenna: 'x', Data: 'y' });
   });
 
+  test('null no envía la cabecera: es un parámetro ausente (GUIDELINES §3)', async () => {
+    const f = fetchFalso();
+    await cliente(f).pedir(CAF_DESCARGAR, { ...DATOS, consultarSii: null });
+    expect(f.pedidos[0]!.cabeceras.has('X-Consultar-Sii')).toBe(false);
+  });
+
   test('un valor que no es texto o que tiene CR o LF lanza ErrorDeConfiguracion sin llamar a fetch', async () => {
     const f = fetchFalso();
-    for (const consultarSii of [1, true, null, { a: 1 }, 'forzar\r\nX-Otra: 1', 'a\nb', 'a\rb']) {
+    for (const consultarSii of [1, true, { a: 1 }, 'forzar\r\nX-Otra: 1', 'a\nb', 'a\rb']) {
       const promesa = cliente(f).pedir(CAF_DESCARGAR, { ...DATOS, consultarSii });
       await expect(promesa).rejects.toBeInstanceOf(ErrorDeConfiguracion);
       await expect(promesa).rejects.toThrow(/consultarSii/);
@@ -336,6 +370,24 @@ describe('credenciales', () => {
 
 describe('ambiente', () => {
   const ENQUERY = operacion({ ruta: '/v1/caf/{rut}', enRuta: ['rut'], ambiente: 'query' });
+
+  test('null es un ambiente ausente, en la llamada y en el cliente (GUIDELINES §3): toma el otro, o falta', async () => {
+    const f = fetchFalso();
+    await cliente(f, { ambiente: 1 }).pedir(CAF_DESCARGAR, { rut: '1-9', tipoDocumento: 33, cantidad: 1, ambiente: null });
+    await cliente(f, { ambiente: null as never }).pedir(CAF_DESCARGAR, { rut: '1-9', tipoDocumento: 33, cantidad: 1, ambiente: 0 });
+    await cliente(f, { ambiente: 1 }).pedir(EMPRESAS_PERMISOS, { rutEmpresa: '1-9', rutUsuario: '2-7', ambiente: null });
+    expect(f.pedidos.map((p) => p.url)).toEqual([
+      'https://api.enrolamiento.cl/v1/caf/1-9/descargar/33/1?ambiente=1',
+      'https://api.enrolamiento.cl/v1/caf/1-9/descargar/33/1?ambiente=0',
+      'https://api.enrolamiento.cl/v1/empresas/1-9/permisos/2-7/1',
+    ]);
+    for (const c of [cliente(f), cliente(f, { ambiente: null as never })]) {
+      const promesa = c.pedir(CAF_DESCARGAR, { rut: '1-9', tipoDocumento: 33, cantidad: 1, ambiente: null });
+      await expect(promesa).rejects.toThrow(ErrorDeConfiguracion);
+      await expect(promesa).rejects.toThrow(/falta `ambiente`/);
+    }
+    expect(f.pedidos).toHaveLength(3);
+  });
 
   test('ambiente del cliente se aplica a las operaciones que lo reciben, en query y en ruta', async () => {
     const f = fetchFalso();
@@ -378,14 +430,14 @@ describe('ambiente', () => {
     expect(f.pedidos[0]!.url).toMatch(/\?ambiente=1$/);
   });
 
-  test('un ambiente que no es 0 ni 1 (2, "0", "abc", null) lanza ErrorDeConfiguracion en cualquier operación que lo reciba', async () => {
+  test('un ambiente que no es 0 ni 1 (2, "0", "abc") lanza ErrorDeConfiguracion en cualquier operación que lo reciba', async () => {
     const f = fetchFalso();
     const casos: [Operacion, Record<string, unknown>][] = [
       [ENQUERY, { rut: '1-9' }],
       [EMPRESAS_PERMISOS, { rutEmpresa: '1-9', rutUsuario: '2-7' }],
       [CAF_DESCARGAR, { rut: '1-9', tipoDocumento: 33, cantidad: 1 }],
     ];
-    for (const ambiente of [2, '0', 'abc', null, -1, 0.5, Number.NaN]) {
+    for (const ambiente of [2, '0', 'abc', -1, 0.5, Number.NaN]) {
       for (const [op, deLaOperacion] of casos) {
         const promesa = cliente(f).pedir(op, { ...deLaOperacion, ambiente });
         await expect(promesa).rejects.toThrow(ErrorDeConfiguracion);

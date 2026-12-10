@@ -18,6 +18,9 @@ el secreto o una opción no sirve.
 - **Use el cuerpo crudo**, tal como llegó: `string`, `Buffer`, `Uint8Array` o `ArrayBuffer`. La firma cubre sus
   bytes exactos; un objeto ya parseado no sirve.
 - La fecha de la entrega (`X-Enrolamiento-Fecha`) puede diferir a lo más `toleranciaMs` del reloj de su servidor.
+  Una fecha que no existe en el calendario (el 30 de febrero, las 24:00) no pasa.
+- El cuerpo verificado se lee como UTF-8 estricto, sin un BOM inicial. Un byte que no es UTF-8 válido, un surrogate
+  escapado sin pareja (`"\ud800"`) o `NaN` lanzan `ErrorDeFirma`: la API nunca los envía.
 - Responda con un 2xx en menos de 10 segundos; si el trabajo es lento, conteste primero y procese después.
 - La misma entrega puede llegar más de una vez: deduplique por `evento.id`, el identificador de la entrega.
 - La API puede agregar eventos. Deje una rama `default` que responda 2xx y no haga nada.

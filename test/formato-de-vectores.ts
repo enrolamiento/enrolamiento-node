@@ -8,9 +8,9 @@
 export const VERSIONES_CONOCIDAS = {
   'webhooks.json': [1],
   'ambiente.json': [1],
-  'parametros.json': [1],
+  'parametros.json': [1, 2],
   'errores.json': [1, 2],
-  'reintentos.json': [1, 2],
+  'reintentos.json': [1, 2, 3],
 } as const;
 
 export type ArchivoDeCasos = keyof typeof VERSIONES_CONOCIDAS;
@@ -61,6 +61,14 @@ function comprobarRespuesta(donde: string, respuesta: unknown, version: number):
   }
 }
 
+/** Las opciones de un caso de envío (formato 2 de `parametros.json`): solo `cabeceras`, de nombre a texto o `null`. */
+function comprobarOpciones(donde: string, opciones: unknown): void {
+  const { cabeceras } = comprobarClaves(donde, opciones, ['cabeceras']);
+  if (!esObjeto(cabeceras) || Object.values(cabeceras).some((valor) => valor !== null && typeof valor !== 'string')) {
+    throw new Error(`${donde}: cabeceras no es un objeto de nombre a texto o null`);
+  }
+}
+
 /** Comprueba un caso de `archivo` en el formato `version`. */
 function comprobarCaso(archivo: ArchivoDeCasos, version: number, caso: unknown, indice: number): void {
   const nombre = esObjeto(caso) && typeof caso.nombre === 'string' ? caso.nombre : `#${indice}`;
@@ -76,9 +84,15 @@ function comprobarCaso(archivo: ArchivoDeCasos, version: number, caso: unknown, 
     }
     case 'ambiente.json':
     case 'parametros.json': {
-      comprobarClaves(`${donde}, entrada`, entrada, [...llamada, 'ambienteDelCliente']);
+      // El formato 2 de parametros.json (vectors-v4) suma las cabeceras de las opciones, la query codificada y el
+      // User-Agent del integrador.
+      const formato2 = archivo === 'parametros.json' && version >= 2;
+      const opciones = formato2 ? ['opcionesDelCliente', 'opcionesDeLlamada'] : [];
+      const deEntrada = comprobarClaves(`${donde}, entrada`, entrada, [...llamada, 'ambienteDelCliente'], opciones);
+      for (const clave of opciones) if (Object.hasOwn(deEntrada, clave)) comprobarOpciones(`${donde}, ${clave}`, deEntrada[clave]);
       const envia = esObjeto(esperado) && esperado.envia === true;
-      if (envia) comprobarClaves(`${donde}, esperado`, esperado, ['envia', 'metodoHttp', 'ruta', 'query', 'cuerpo'], ['cabeceras']);
+      const extras = formato2 ? ['queryCodificada', 'userAgentDelIntegrador'] : [];
+      if (envia) comprobarClaves(`${donde}, esperado`, esperado, ['envia', 'metodoHttp', 'ruta', 'query', 'cuerpo'], ['cabeceras', ...extras]);
       else comprobarClaves(`${donde}, esperado`, esperado, ['envia', 'error'], ['sugerencia']);
       return;
     }
@@ -102,7 +116,19 @@ function comprobarCaso(archivo: ArchivoDeCasos, version: number, caso: unknown, 
       const deEntrada = comprobarClaves(`${donde}, entrada`, entrada, [...llamada, 'respuestas'], ['opcionesDelCliente']);
       if (!Array.isArray(deEntrada.respuestas)) throw new Error(`${donde}: respuestas no es un arreglo`);
       deEntrada.respuestas.forEach((respuesta, i) => comprobarRespuesta(`${donde}, respuesta ${i + 1}`, respuesta, version));
-      comprobarClaves(`${donde}, esperado`, esperado, ['intentos'], version === 1 ? ['lanza'] : ['lanza', 'datos']);
+      const deEsperado = comprobarClaves(
+        `${donde}, esperado`,
+        esperado,
+        ['intentos'],
+        version === 1 ? ['lanza'] : version === 2 ? ['lanza', 'datos'] : ['lanza', 'datos', 'sinDatos'],
+      );
+      // Formato 3: `sinDatos` es `true`, y nunca junto a `datos` ni a `lanza`.
+      if (Object.hasOwn(deEsperado, 'sinDatos')) {
+        if (deEsperado.sinDatos !== true) throw new Error(`${donde}: sinDatos tiene que ser true`);
+        if (Object.hasOwn(deEsperado, 'datos') || Object.hasOwn(deEsperado, 'lanza')) {
+          throw new Error(`${donde}: sinDatos no va con datos ni con lanza`);
+        }
+      }
       return;
     }
   }
