@@ -6,8 +6,33 @@ Todos los cambios relevantes de este paquete se anotan aquí. El formato sigue
 
 ## Sin publicar
 
+Las conductas que fijan las pautas comunes de los SDK oficiales con los vectores `vectors-v4`
+([GUIDELINES.md](https://github.com/enrolamiento/sdk-conformance/blob/vectors-v4/GUIDELINES.md)), iguales en todos los SDK.
+
+### Cambiado
+
+- **El `User-Agent` de `cabeceras` ya no reemplaza el del SDK**: va detrás, separado por un espacio
+  (`enrolamiento-node/<VERSION> mi-erp/2.3`), sin el espacio ni los tabuladores de los extremos; vacío, no agrega
+  nada. Hasta la 0.8.0 lo reemplazaba. Sección 11 de las pautas.
+- **`null` es un valor ausente en la query, en las cabeceras y en `ambiente`.** Un parámetro de cabecera en `null`
+  (`consultarSii: null`) y una de las `cabeceras` en `null` no se envían; hasta la 0.8.0 lanzaban
+  `ErrorDeConfiguracion`. Un `ambiente: null`, en la llamada o en el cliente, toma el otro o, si no hay, lanza el
+  `ErrorDeConfiguracion` de siempre por falta de ambiente; hasta la 0.8.0 lanzaba por un valor inválido. Nunca sale un
+  pedido sin ambiente. En el cuerpo, `null` sigue yendo como `null`, y una clave desconocida en `null` sigue siendo un
+  error. Sección 3 de las pautas, «Ausente y nulo».
+- **`webhooks.verificar` rechaza una fecha que no está en el calendario**: el 30 de febrero, el 29 de febrero de un
+  año que no es bisiesto, el 31 de noviembre, las `24:00`. Hasta la 0.8.0, `Date.parse` la corría a otra (el 30 de
+  febrero, al 2 de marzo) y la entrega pasaba si esa caía en la ventana. Sección 7 de las pautas.
+- **`webhooks.verificar` rechaza un surrogate escapado sin pareja** (`"\ud800"`) en cualquier parte del cuerpo, con
+  `ErrorDeFirma`, como ya rechazaba un byte que no es UTF-8 válido. Hasta la 0.8.0 lo devolvía crudo en el evento. Un
+  par válido y `"\\ud800"` (la barra escapada) no cambian. Sección 7 de las pautas.
+
 ### Repositorio
 
+- El ejecutor de conformidad lee el formato 2 de `parametros.json` (las `cabeceras` de las opciones,
+  `queryCodificada` y `userAgentDelIntegrador`) y el formato 3 de `reintentos.json` (`sinDatos`), y compara la query
+  sin decodificar y el `User-Agent`. La CI lo corre contra un commit de la rama `vectors-v4` de sdk-conformance, hasta
+  que exista la etiqueta.
 - `npm run preparar -- X.Y.Z` prepara una versión: sube la versión en `package.json`, `package-lock.json` y
   `src/version.ts`, fecha la sección `## Sin publicar` del CHANGELOG y deja otra vacía arriba. No cambia el paquete.
 

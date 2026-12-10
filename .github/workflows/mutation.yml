@@ -48,11 +48,11 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       # Los vectores de conformidad también ejercitan src/json.ts (U3). La misma etiqueta que verify.yml.
-      - name: Conformance vectors (vectors-v3)
+      - name: Conformance vectors (vectors-v4 branch, until the tag exists)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: enrolamiento/sdk-conformance
-          ref: vectors-v3
+          ref: 396334092dca1a61fb3122fa84aa1b06321948cd # vectors-v4 branch; pin the vectors-v4 tag once it exists
           path: sdk-conformance
           persist-credentials: false
       - name: Stryker

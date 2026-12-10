@@ -323,6 +323,76 @@ describe('webhooks.verificar', () => {
     expect(() => verificar(malUtf8, cabeceras)).toThrow(ErrorDeFirma);
   });
 
+  test('una fecha fuera del calendario es ilegible, aunque Date.parse la corra a otra (GUIDELINES §7)', () => {
+    // Cada una con el reloj justo en el instante al que Date.parse la correría: solo la regla del calendario la rechaza.
+    const fueraDelCalendario: [string, string][] = [
+      ['2026-02-30T12:00:00Z', '2026-03-02T12:00:00Z'],
+      ['2026-02-29T12:00:00Z', '2026-03-01T12:00:00Z'],
+      ['2026-11-31T12:00:00Z', '2026-12-01T12:00:00Z'],
+      ['2026-11-30T24:00:00Z', '2026-12-01T00:00:00Z'],
+      ['2026-11-30T12:00:00+24:00', '2026-11-29T12:00:00Z'],
+      ['2026-11-30T23:59:60Z', '2026-12-01T00:00:00Z'],
+      ['2026-00-10T12:00:00Z', '2026-01-10T12:00:00Z'],
+      ['2026-11-00T12:00:00Z', '2026-11-01T12:00:00Z'],
+    ];
+    for (const [fecha, ahora] of fueraDelCalendario) {
+      const e = errorDe(() => webhooks.verificar(CUERPO, cabecerasDe(CUERPO, SECRETO, fecha), { secreto: SECRETO, ahora: Date.parse(ahora) }));
+      expect(e, fecha).toBeInstanceOf(ErrorDeFirma);
+      expect(e.message, fecha).toMatch(/no es una fecha legible/);
+    }
+    // Los bordes válidos: el 29 de febrero de un bisiesto (también el de 2000) y un desfase de +23:59.
+    for (const [fecha, ahora] of [
+      ['2028-02-29T12:00:00Z', '2028-02-29T12:00:00Z'],
+      ['2000-02-29T12:00:00Z', '2000-02-29T12:00:00Z'],
+      ['2026-12-01T11:59:00+23:59', '2026-11-30T12:00:00Z'],
+      ['2026-11-30T23:59:59.999-00:00', '2026-11-30T23:59:59.999Z'],
+    ] as const) {
+      expect(webhooks.verificar(CUERPO, cabecerasDe(CUERPO, SECRETO, fecha), { secreto: SECRETO, ahora: Date.parse(ahora) }), fecha).toEqual(CERTIFICACION);
+    }
+    // 1900 no es bisiesto.
+    expect(errorDe(() => webhooks.verificar(CUERPO, cabecerasDe(CUERPO, SECRETO, '1900-02-29T12:00:00Z'), { secreto: SECRETO, ahora: Date.parse('1900-03-01T12:00:00Z') })).message).toMatch(/no es una fecha legible/);
+  });
+
+  test('un BOM es parte de lo firmado; verificado, se quita uno solo antes de leer el JSON', () => {
+    const conBom = `\uFEFF${CUERPO}`;
+    expect(verificar(conBom, cabecerasDe(conBom))).toEqual(CERTIFICACION);
+    expect(verificar(new Uint8Array(Buffer.from(conBom, 'utf8')), cabecerasDe(conBom))).toEqual(CERTIFICACION);
+    // Firmado sin el BOM, el cuerpo con BOM no pasa: la firma cubre los bytes crudos.
+    expect(() => verificar(conBom, cabecerasDe(CUERPO))).toThrow(ErrorDeFirma);
+    // Dos BOM: el segundo queda, y no es JSON.
+    const conDos = `\uFEFF${conBom}`;
+    expect(errorDe(() => verificar(conDos, cabecerasDe(conDos))).message).toMatch(/JSON/);
+  });
+
+  test('lo mal formado se rechaza (U1 y U3 no se aplican): un surrogate escapado sin pareja, en cualquier parte', () => {
+    for (const malFormado of [
+      '{"evento":"prueba","nota":"a\\ud800b"}',
+      '{"evento":"prueba","nota":"a\\udc00b"}',
+      '{"evento":"prueba","nota":"\\udc00\\ud800"}',
+      '{"evento":"prueba","nota":"ab\\ud800"}',
+      '{"evento":"prueba","nota":"\\ud800\\n"}',
+      '{"evento":"prueba","nota":"\\ud800\\\\udc00"}',
+      '{"evento":"prueba\\ud800"}',
+      '{"evento":"prueba","\\uDBFF":1}',
+      // En una clave repetida que pierde: se revisa el texto, no el valor leído.
+      '{"evento":"prueba","a":"\\ud800","a":"x"}',
+    ]) {
+      const e = errorDe(() => verificar(malFormado, cabecerasDe(malFormado)));
+      expect(e, malFormado).toBeInstanceOf(ErrorDeFirma);
+      expect(e.message, malFormado).toMatch(/UTF-8 válido/);
+    }
+    // Un par válido es su carácter, y la barra escapada es el texto literal.
+    const bien = '{"evento":"prueba","nota":"\\ud83d\\ude00\\uD83D\\uDE00","otra":"\\\\ud800","\\\\udc00":"\\u00e9"}';
+    expect(verificar(bien, cabecerasDe(bien))).toEqual({ evento: 'prueba', nota: '😀😀', otra: '\\ud800', '\\udc00': 'é' });
+  });
+
+  test('U5 en el cuerpo: NaN no es JSON y gana la última clave', () => {
+    const repetida = '{"evento":"otro","evento":"prueba"}';
+    expect(verificar(repetida, cabecerasDe(repetida))).toEqual({ evento: 'prueba' });
+    const conNaN = '{"evento":"prueba","n":NaN}';
+    expect(() => verificar(conNaN, cabecerasDe(conNaN))).toThrow(ErrorDeFirma);
+  });
+
   test('un evento que el SDK no conoce se devuelve igual, con su `evento`', () => {
     const nuevo = { evento: 'folios.agotados', id: '1b2c', fecha: FECHA, rut: '77777777-7', restantes: 3 };
     const cuerpo = JSON.stringify(nuevo);

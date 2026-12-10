@@ -119,3 +119,40 @@ test('cuerpoSimulado: los bytes de cuerpoBase64, el texto de cuerpo o vacío', (
   expect(cuerpoSimulado({ cuerpo: 'x' })).toBe('x');
   expect(cuerpoSimulado({})).toBe('');
 });
+
+describe('vectors-v4: el formato 2 de parametros.json y el 3 de reintentos.json', () => {
+  const RUT = { operacion: 'certificaciones_v1_consultar', metodo: 'certificaciones.v1.consultar', params: { rut: '11111111-1' } };
+  const ENVIA = { envia: true, metodoHttp: 'GET', ruta: '/v1/x', query: {}, cuerpo: null };
+  function parametros(version: number, entrada: Record<string, unknown> = {}, esperado: Record<string, unknown> = ENVIA) {
+    return { version, casos: [{ nombre: 'caso', entrada: { ...RUT, ambienteDelCliente: null, ...entrada }, esperado }] };
+  }
+
+  test('parametros.json lee las opciones, la query codificada y el User-Agent solo en el formato 2', () => {
+    const entrada = { opcionesDelCliente: { cabeceras: { 'User-Agent': 'mi-erp/2.3' } }, opcionesDeLlamada: { cabeceras: { 'X-A': null } } };
+    const esperado = { ...ENVIA, queryCodificada: { a: 'b%2B' }, userAgentDelIntegrador: null };
+    expect(casosDe('parametros.json', parametros(2, entrada, esperado))).toHaveLength(1);
+    expect(() => casosDe('parametros.json', parametros(1, entrada))).toThrow(/opcionesDelCliente/);
+    expect(() => casosDe('parametros.json', parametros(1, {}, esperado))).toThrow(/queryCodificada/);
+    expect(() => casosDe('ambiente.json', parametros(2))).toThrow(/formato/);
+    expect(() => casosDe('ambiente.json', { ...parametros(1, entrada), version: 1 })).toThrow(/opcionesDelCliente/);
+  });
+
+  test('las opciones de un caso de envío traen solo cabeceras, de nombre a texto o null', () => {
+    expect(() => casosDe('parametros.json', parametros(2, { opcionesDelCliente: { cabeceras: {}, timeoutMs: 1 } }))).toThrow(/timeoutMs/);
+    expect(() => casosDe('parametros.json', parametros(2, { opcionesDeLlamada: {} }))).toThrow(/cabeceras/);
+    expect(() => casosDe('parametros.json', parametros(2, { opcionesDeLlamada: { cabeceras: { 'X-A': 1 } } }))).toThrow(/cabeceras/);
+  });
+
+  test('reintentos.json lee sinDatos solo en el formato 3, siempre true y nunca con datos ni lanza', () => {
+    expect(casosDe('reintentos.json', reintentos(3, [{ status: 200, cuerpo: '' }], { intentos: 1, sinDatos: true }))).toHaveLength(1);
+    expect(() => casosDe('reintentos.json', reintentos(2, [{ status: 200, cuerpo: '' }], { intentos: 1, sinDatos: true }))).toThrow(/sinDatos/);
+    for (const esperado of [
+      { intentos: 1, sinDatos: false },
+      { intentos: 1, sinDatos: true, datos: null },
+      { intentos: 1, sinDatos: true, lanza: 'ErrorDeApi' },
+    ]) {
+      expect(() => casosDe('reintentos.json', reintentos(3, [{ status: 200, cuerpo: '' }], esperado))).toThrow(/sinDatos/);
+    }
+    expect(() => casosDe('reintentos.json', reintentos(4, [{ red: true }]))).toThrow(/formato/);
+  });
+});

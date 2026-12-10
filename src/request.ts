@@ -263,27 +263,32 @@ class Nucleo {
       cuerpo = JSON.stringify(Object.fromEntries(propiedades.map((nombre) => [nombre, params[nombre]])));
     }
 
-    const cabeceras = new Headers({ Accept: 'application/json', 'User-Agent': `enrolamiento-node/${VERSION}` });
+    const cabeceras = new Headers({ Accept: 'application/json' });
+    // El `User-Agent` de quien integra no reemplaza el del SDK: va detrás, separado por un espacio (GUIDELINES §11).
+    let userAgentDelIntegrador: string | undefined;
     for (const extra of [this.#opciones.cabeceras, opciones.cabeceras]) {
       if (extra === undefined || extra === null) continue;
       if (typeof extra !== 'object' || Array.isArray(extra)) {
         throw new ErrorDeConfiguracion(`${op.id}: \`cabeceras\` va en un objeto de nombre → valor; se recibió ${describir(extra)}.`);
       }
       for (const [nombre, valor] of Object.entries(extra)) {
-        if (valor === undefined) continue;
+        // `null` es una cabecera ausente, como `undefined` (GUIDELINES §3, «Ausente y nulo»).
+        if (valor === undefined || valor === null) continue;
         if (!NOMBRE_DE_CABECERA.test(nombre)) {
           throw new ErrorDeConfiguracion(`${op.id}: una de las \`cabeceras\` tiene un nombre que no es válido en HTTP.`);
         }
         comprobarValorDeCabecera(op, `la cabecera \`${nombre}\``, valor);
-        cabeceras.set(nombre, valor);
+        if (nombre.toLowerCase() === 'user-agent') userAgentDelIntegrador = valor;
+        else cabeceras.set(nombre, valor);
       }
     }
     for (const [nombre, cabecera] of Object.entries(op.enCabecera)) {
       const valor = params[nombre];
-      if (valor === undefined) continue;
+      if (valor === undefined || valor === null) continue;
       comprobarValorDeCabecera(op, `\`${nombre}\` (va en una cabecera)`, valor);
       cabeceras.set(cabecera, valor);
     }
+    cabeceras.set('User-Agent', userAgent(userAgentDelIntegrador));
     if (cuerpo !== undefined) cabeceras.set('Content-Type', 'application/json');
     cabeceras.set('Authorization', autorizacion);
 
@@ -415,6 +420,14 @@ function comoTexto(op: Operacion, nombre: string, valor: unknown): string {
   }
 }
 
+/** El `User-Agent` del pedido: el del SDK y, detrás, separado por un espacio, el de quien integra, si trae uno. */
+function userAgent(delIntegrador: string | undefined): string {
+  const propio = `enrolamiento-node/${VERSION}`;
+  // Sin el espacio y los tabuladores de los extremos (el blanco opcional de HTTP); vacío, no se agrega nada.
+  const agregado = delIntegrador?.replace(/^[ \t]+|[ \t]+$/g, '') ?? '';
+  return agregado === '' ? propio : `${propio} ${agregado}`;
+}
+
 /** Un valor de cabecera tiene que ser un texto sin controles, sin DEL y sin caracteres sobre U+00FF. */
 function comprobarValorDeCabecera(op: Operacion, que: string, valor: unknown): asserts valor is string {
   if (typeof valor !== 'string') {
@@ -465,8 +478,9 @@ function mensajeSinAmbiente(op: Operacion): string {
 
 /** El `ambiente` del pedido: el de la llamada o, si falta, el del cliente. Solo 0, 1 o ninguno. */
 function resolverAmbiente(op: Operacion, params: Record<string, unknown>, delCliente: unknown): 0 | 1 | undefined {
-  const valor = params['ambiente'] !== undefined ? params['ambiente'] : delCliente;
-  if (valor === undefined) {
+  // `null`, en la llamada o en el cliente, es un `ambiente` ausente (GUIDELINES §3, «Ausente y nulo»).
+  const valor = params['ambiente'] ?? delCliente;
+  if (valor === undefined || valor === null) {
     if (op.ambienteObligatorio) throw new ErrorDeConfiguracion(mensajeSinAmbiente(op));
     return undefined;
   }

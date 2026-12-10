@@ -43,9 +43,28 @@ interface EntradaDeLlamada {
   metodo: string;
   params: Params;
 }
-type EntradaDeEnvio = EntradaDeLlamada & { ambienteDelCliente: number | null };
+/** Formato 2 de parametros.json: las `cabeceras` del cliente o de la llamada; `null` es una cabecera ausente. */
+interface OpcionesDeEnvio {
+  cabeceras: Record<string, string | null>;
+}
+type EntradaDeEnvio = EntradaDeLlamada & {
+  ambienteDelCliente: number | null;
+  opcionesDelCliente?: OpcionesDeEnvio;
+  opcionesDeLlamada?: OpcionesDeEnvio;
+};
 type EsperadoDeEnvio =
-  | { envia: true; metodoHttp: string; ruta: string; query: Record<string, string>; cuerpo: unknown; cabeceras?: Cabeceras }
+  | {
+      envia: true;
+      metodoHttp: string;
+      ruta: string;
+      query: Record<string, string>;
+      cuerpo: unknown;
+      cabeceras?: Cabeceras;
+      /** Formato 2: la query sin decodificar, de nombre a valor. */
+      queryCodificada?: Record<string, string>;
+      /** Formato 2: lo que va detrás del User-Agent del SDK; `null`, nada. */
+      userAgentDelIntegrador?: string | null;
+    }
   | { envia: false; error: string; sugerencia?: string | null };
 type EntradaDeError = EntradaDeLlamada & { respuesta: RespuestaSimulada };
 interface EsperadoDeError {
@@ -65,6 +84,8 @@ interface EsperadoDeReintento {
   lanza?: string;
   /** Formato 2: el valor que devolvió la llamada, si terminó bien. */
   datos?: unknown;
+  /** Formato 3: la llamada terminó bien sin datos (`undefined`). */
+  sinDatos?: true;
 }
 interface EntradaDeWebhook {
   cuerpoBase64: string;
@@ -92,7 +113,12 @@ interface PedidoVisto {
  */
 async function llamar(
   entrada: EntradaDeLlamada,
-  { ambiente = null, opciones = {}, respuestas }: { ambiente?: number | null; opciones?: Record<string, unknown>; respuestas: RespuestaSimulada[] },
+  {
+    ambiente = null,
+    opciones = {},
+    deLaLlamada,
+    respuestas,
+  }: { ambiente?: number | null; opciones?: Record<string, unknown>; deLaLlamada?: Record<string, unknown>; respuestas: RespuestaSimulada[] },
   esperarLlamada: (llamada: Promise<unknown>) => Promise<void> = async (llamada) => {
     await llamada;
   },
@@ -119,7 +145,7 @@ async function llamar(
   let datos: unknown;
   const llamada = (async () => {
     try {
-      datos = await (metodo as (params: Params) => Promise<unknown>)(entrada.params);
+      datos = await (metodo as (params: Params, opciones?: Record<string, unknown>) => Promise<unknown>)(entrada.params, deLaLlamada);
     } catch (e) {
       error = e;
     }
@@ -155,9 +181,24 @@ function cabecerasX(cabeceras: Headers): Cabeceras {
   return resultado;
 }
 
+/** La query de una URL sin decodificar: de nombre a valor, partida en `&` y cada par en el primer `=`. */
+function queryCodificada(url: URL): Record<string, string> {
+  const resultado: Record<string, string> = {};
+  for (const par of url.search === '' ? [] : url.search.slice(1).split('&')) {
+    const igual = par.indexOf('=');
+    resultado[igual === -1 ? par : par.slice(0, igual)] = igual === -1 ? '' : par.slice(igual + 1);
+  }
+  return resultado;
+}
+
 async function correrEnvio({ entrada, esperado }: Caso<EntradaDeEnvio, EsperadoDeEnvio>): Promise<void> {
   const respuestaOk = { status: 200, cabeceras: { 'Content-Type': 'application/json' }, cuerpo: '{}' };
-  const { pedidos, error } = await llamar(entrada, { ambiente: entrada.ambienteDelCliente, respuestas: [respuestaOk] });
+  const { pedidos, error } = await llamar(entrada, {
+    ambiente: entrada.ambienteDelCliente,
+    opciones: entrada.opcionesDelCliente === undefined ? {} : { cabeceras: entrada.opcionesDelCliente.cabeceras },
+    deLaLlamada: entrada.opcionesDeLlamada === undefined ? undefined : { cabeceras: entrada.opcionesDeLlamada.cabeceras },
+    respuestas: [respuestaOk],
+  });
   if (esperado.envia) {
     expect(error).toBeNull();
     expect(pedidos).toHaveLength(1);
@@ -168,12 +209,19 @@ async function correrEnvio({ entrada, esperado }: Caso<EntradaDeEnvio, EsperadoD
     expect(pedido.cuerpo === null ? null : JSON.parse(String(pedido.cuerpo))).toEqual(esperado.cuerpo);
     // Sin `cabeceras` en lo esperado, el pedido no lleva ninguna cabecera X-.
     expect(cabecerasX(pedido.cabeceras)).toEqual(esperado.cabeceras ?? {});
+    if (esperado.queryCodificada !== undefined) expect(queryCodificada(pedido.url)).toEqual(esperado.queryCodificada);
+    if (esperado.userAgentDelIntegrador !== undefined) {
+      const propio = `enrolamiento-node/${sdk.VERSION}`;
+      const agregado = esperado.userAgentDelIntegrador;
+      expect(pedido.cabeceras.get('User-Agent')).toBe(agregado === null ? propio : `${propio} ${agregado}`);
+    }
     return;
   }
   expect(pedidos).toHaveLength(0);
   esperarClase(error, esperado.error);
   const mensaje = (error as Error).message;
   esperarMensajeSinValores(mensaje, entrada.params);
+  for (const opciones of [entrada.opcionesDelCliente, entrada.opcionesDeLlamada]) esperarMensajeSinValores(mensaje, opciones?.cabeceras ?? {});
   if (esperado.sugerencia !== undefined) {
     const sugerencias = [...mensaje.matchAll(/¿quiso decir `([^`]+)`\?/g)].map((m) => m[1]);
     expect(sugerencias).toEqual(esperado.sugerencia === null ? [] : [esperado.sugerencia]);
@@ -242,6 +290,8 @@ async function correrReintento({ entrada, esperado }: Caso<EntradaDeReintento, E
   }
   // Comparado como JSON: el orden de las claves no importa, y un `undefined` no puede pasar por un valor.
   if (Object.hasOwn(esperado, 'datos')) expect(datos).toStrictEqual(esperado.datos);
+  // Formato 3: «sin datos» es `undefined`, no `null` ni un error.
+  if (esperado.sinDatos === true) expect(datos).toBeUndefined();
 }
 
 /**

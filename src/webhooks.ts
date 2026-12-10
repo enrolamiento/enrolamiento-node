@@ -81,7 +81,7 @@ const CABECERA_FIRMA = 'X-Enrolamiento-Firma';
 const PREFIJO_FIRMA = 'sha256=';
 const TOLERANCIA_MS = 300_000;
 /** `yyyy-MM-ddTHH:mm:ss`, fracción de segundo opcional, con desfase (`-03:00`) o `Z`. */
-const FORMATO_FECHA = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+const FORMATO_FECHA = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-](\d{2}):(\d{2}))$/;
 
 function resolverSecreto(secreto: unknown): string {
   const valor = secreto ?? process.env['ENROLAMIENTO_WEBHOOK_SECRETO'];
@@ -176,8 +176,32 @@ function paraMensaje(valor: string): string {
   return valor.replace(/[\r\n]/g, '').slice(0, 40);
 }
 
+/**
+ * `true` si cada campo de una fecha con el formato está en su rango: el mes de 1 a 12, el día hasta el último de su
+ * mes (el 29 de febrero, solo en un año bisiesto), la hora de 0 a 23, los minutos y los segundos de 0 a 59, y el
+ * desfase de 0 a 23 horas y de 0 a 59 minutos. `Date.parse` no lo revisa: corre el 30 de febrero al 2 de marzo y las
+ * 24:00 al día siguiente.
+ */
+function esFechaDelCalendario(partes: RegExpExecArray): boolean {
+  const [anno, mes, dia, hora, minuto, segundo, horasDelDesfase, minutosDelDesfase] = partes.slice(1).map(Number) as number[];
+  const bisiesto = (anno! % 4 === 0 && anno! % 100 !== 0) || anno! % 400 === 0;
+  const diasDelMes = [31, bisiesto ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mes! - 1];
+  return (
+    diasDelMes !== undefined &&
+    dia! >= 1 &&
+    dia! <= diasDelMes &&
+    hora! <= 23 &&
+    minuto! <= 59 &&
+    segundo! <= 59 &&
+    // Con `Z` no hay desfase: Number(undefined) es NaN, y la comparación con NaN da falso.
+    !(horasDelDesfase! > 23) &&
+    !(minutosDelDesfase! > 59)
+  );
+}
+
 function comprobarFecha(fecha: string, ventana: { tolerancia: number; ahora: number }): void {
-  const instante = FORMATO_FECHA.test(fecha) ? Date.parse(fecha) : Number.NaN;
+  const partes = FORMATO_FECHA.exec(fecha);
+  const instante = partes !== null && esFechaDelCalendario(partes) ? Date.parse(fecha) : Number.NaN;
   if (Number.isNaN(instante)) {
     throw new ErrorDeFirma(`La cabecera ${CABECERA_FECHA} no es una fecha legible: "${paraMensaje(fecha)}".`);
   }
@@ -193,10 +217,42 @@ function comprobarFecha(fecha: string, ventana: { tolerancia: number; ahora: num
   }
 }
 
+/** Un escape de un JSON: `\uXXXX`, con sus cuatro dígitos, o la barra seguida de otro carácter. */
+const ESCAPE = /\\(?:u([0-9a-fA-F]{4})|[^u])/g;
+
+/**
+ * `true` si `texto`, un JSON válido, trae en alguna parte un escape `\uD800`–`\uDFFF` sin pareja: un alto que no va
+ * seguido de inmediato por un escape bajo, o un bajo que no sigue a un alto. Se revisa el texto, no el valor leído:
+ * cuenta también el de una clave repetida que pierde. En un JSON válido toda barra está dentro de un texto.
+ */
+function conSurrogateSuelto(texto: string): boolean {
+  let altoPendienteHasta = -1;
+  for (const escape of texto.matchAll(ESCAPE)) {
+    const codigo = escape[1] === undefined ? -1 : Number.parseInt(escape[1], 16);
+    const esBajo = codigo >= 0xdc00 && codigo <= 0xdfff;
+    if (altoPendienteHasta !== -1) {
+      if (!(esBajo && escape.index === altoPendienteHasta)) return true;
+      altoPendienteHasta = -1;
+      continue;
+    }
+    if (esBajo) return true;
+    if (codigo >= 0xd800 && codigo <= 0xdbff) altoPendienteHasta = escape.index + escape[0].length;
+  }
+  return altoPendienteHasta !== -1;
+}
+
+/**
+ * El evento de un cuerpo ya verificado (GUIDELINES §7, «El cuerpo»). Se quita un solo BOM inicial (`TextDecoder` lo
+ * hace sin `ignoreBOM`). Lo mal formado se rechaza, no se repara: U1 y U3 no se aplican a un webhook. Un byte que no es
+ * UTF-8 válido o un surrogate escapado sin pareja, en un texto o en una clave, no es un evento. U5 sí: `NaN` no es
+ * JSON, y con una clave repetida gana la última.
+ */
 function leerEvento(bytes: Uint8Array): EventoDeWebhook {
   let json: unknown;
   try {
-    json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    const texto = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    json = JSON.parse(texto);
+    if (conSurrogateSuelto(texto)) throw new Error('surrogate sin pareja');
   } catch {
     throw new ErrorDeFirma('El cuerpo verificado no es JSON en UTF-8 válido.');
   }
