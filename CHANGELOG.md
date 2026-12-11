@@ -14,9 +14,10 @@ Generada de la versión **1.20.0** del contrato OpenAPI de la API de Enrolamient
 
 - El código `SII_TIMBRAJE_NO_DISPONIBLE` de `caf.descargar` (contrato 1.20.0): el SII no pudo completar la solicitud
   de timbraje, con su página «No ha sido posible completar su solicitud. Inténtelo más tarde» o con la página de la
-  solicitud incompleta. Llega como `ErrorDeNegocio` con su `codigo` y `reintentable` en `'si'`, y el SDK lo reintenta
-  solo: espera lo que dice `Retry-After`, mientras no pase de `esperaMaximaMs`. El mensaje trae el código que el SII
-  pide informar a su Mesa de Ayuda, si la página lo trae. Hasta la API anterior, ese caso llegaba como `UKN`.
+  solicitud incompleta. Llega como `ErrorDeNegocio` con su `codigo` y `reintentable` en `'si'`. El SDK no lo
+  reintenta solo, porque `caf.descargar` nunca se repite sin que usted lo decida: espere los segundos de `Retry-After`
+  (en `cabeceras`) y repita, con espera creciente. El mensaje trae el código que el SII pide informar a su Mesa de
+  Ayuda, si la página lo trae. Hasta la API anterior, ese caso llegaba como `UKN`.
 - El código `AUT_FOLIOS_SUFICIENTES` de `caf.descargar` (contrato 1.20.0): el SII no autoriza timbrar más folios de
   ese tipo porque la empresa tiene folios suficientes sin usar. Llega como `ErrorDeNegocio`, con `reintentable` en
   `'no'`, y el SDK no lo reintenta. Hasta la API anterior, ese caso llegaba como `AUT_DOCTYPE_NOT_AUTHORIZED`.
