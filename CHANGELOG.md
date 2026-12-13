@@ -6,6 +6,17 @@ Todos los cambios relevantes de este paquete se anotan aquí. El formato sigue
 
 ## Sin publicar
 
+## 0.11.1 - 2026-12-13
+
+Generada de la versión **1.21.1** del contrato OpenAPI de la API de Enrolamiento (la 0.11.0, de la 1.21.0).
+
+### Cambiado
+
+- Contrato 1.21.1: el parámetro `rut` de `portabilidad.estado` trae un ejemplo (`11111111-1`), que se ve en la
+  documentación de los tipos generados. Los demás cambios del contrato son de texto. Sin cambios en la API del SDK.
+  El contrato sigue marcando `rut` como opcional, pero la operación lo exige: sin él responde el error
+  `ERROR_GENERAL` de RUT. Páselo siempre.
+
 ## 0.11.0 - 2026-12-13
 
 Generada de la versión **1.21.0** del contrato OpenAPI de la API de Enrolamiento (la 0.10.0, de la 1.20.0).
