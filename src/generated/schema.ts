@@ -4721,7 +4721,10 @@ export interface operations {
     portabilidad_v1_estado: {
         parameters: {
             query?: {
-                /** @description Obligatorio. El RUT de la empresa, con o sin puntos y con guion y dígito verificador (`11111111-1` o `11.111.111-1`, `k` en minúscula o mayúscula). Sin él, o con un RUT inválido, la respuesta es el 500 `ERROR_GENERAL`. */
+                /**
+                 * @description Obligatorio. El RUT de la empresa, con o sin puntos y con guion y dígito verificador (`11111111-1` o `11.111.111-1`, `k` en minúscula o mayúscula). Sin él, o con un RUT inválido, la respuesta es el 500 `ERROR_GENERAL`.
+                 * @example 11111111-1
+                 */
                 rut?: string;
             };
             header?: never;
