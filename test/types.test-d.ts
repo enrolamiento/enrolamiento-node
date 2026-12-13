@@ -87,6 +87,40 @@ test('el cuerpo obligatorio exige sus propiedades obligatorias, y su tipo es el 
   expectTypeOf<ParamsDe<'portabilidad_v1_sesiones'>>().toEqualTypeOf<components['schemas']['NuevaSesionDePortabilidad']>();
 });
 
+test('portabilidad.estado recibe rut en la query y resuelve EstadoDePortabilidad', () => {
+  expectTypeOf(cliente.portabilidad.estado).toBeCallableWith({ rut });
+  // El contrato no marca `rut` como obligatorio (sin él, la API responde el 500 ERROR_GENERAL).
+  expectTypeOf(cliente.portabilidad.estado).toBeCallableWith();
+  // @ts-expect-error `rut` es un texto
+  expectTypeOf(cliente.portabilidad.estado).toBeCallableWith({ rut: 11111111 });
+  // @ts-expect-error estado no recibe ambiente
+  void cliente.portabilidad.estado({ rut, ambiente: 0 });
+  expectTypeOf(cliente.portabilidad.estado).returns.toEqualTypeOf<PromesaDeApi<RespuestaDe<'portabilidad_v1_estado'>>>();
+  expectTypeOf<RespuestaDe<'portabilidad_v1_estado'>>().toEqualTypeOf<components['schemas']['EstadoDePortabilidad']>();
+
+  type Estado = RespuestaDe<'portabilidad_v1_estado'>;
+  expectTypeOf<Estado['pantalla']>().toEqualTypeOf<
+    | 'certificado'
+    | 'certificando'
+    | 'accion_requerida'
+    | 'respaldando'
+    | 'declarar'
+    | 'esperando_resolucion'
+    | 'cierre'
+    | 'preparando'
+    | 'declarando'
+  >();
+  expectTypeOf<Estado['finalizada']>().toEqualTypeOf<boolean>();
+  expectTypeOf<Estado['siguiente_consulta_en']>().toEqualTypeOf<number>();
+  expectTypeOf<NonNullable<Estado['avance']>['etapa']>().toEqualTypeOf<'buscando' | 'copiando' | 'revisando' | 'reintentando'>();
+  expectTypeOf<NonNullable<Estado['avance']>['listados']>().toEqualTypeOf<number | null>();
+  expectTypeOf<null>().toExtend<Estado['avance']>();
+  expectTypeOf<null>().toExtend<Estado['accion']>();
+  expectTypeOf<null>().toExtend<Estado['resolucion']>();
+  expectTypeOf<null>().toExtend<Estado['resumen']>();
+  expectTypeOf<Estado['etapas'][number]['estado']>().toEqualTypeOf<'hecha' | 'en_curso' | 'pendiente'>();
+});
+
 test('el cuerpo opcional va entero o no va', () => {
   // Sin cuerpo.
   void cliente.caf.descargar({ rut, tipoDocumento: 33, cantidad: 1 });

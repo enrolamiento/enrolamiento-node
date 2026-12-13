@@ -3,7 +3,7 @@
 import type { Operacion } from '../request.js';
 
 /** `info.version` del contrato del que salieron estas operaciones. */
-export const VERSION_DEL_CONTRATO = '1.20.0';
+export const VERSION_DEL_CONTRATO = '1.21.0';
 
 /** Una entrada por operación del contrato, por `operationId`. Los alias (`x-alias-de`) no están. */
 export const OPERACIONES: { readonly [id: string]: Operacion } = {
@@ -992,6 +992,25 @@ export const OPERACIONES: { readonly [id: string]: Operacion } = {
         'SEC_EMP_NOT_AUTHORIZED',
         'SEC_USER_BOLSII',
       ],
+    },
+  },
+  portabilidad_v1_estado: {
+    id: 'portabilidad_v1_estado',
+    metodo: 'GET',
+    ruta: '/v1/portabilidad/estado',
+    enRuta: [],
+    enQuery: ['rut'],
+    enCabecera: {},
+    enCuerpo: [],
+    cuerpo: 'ninguno',
+    idempotente: true,
+    ambiente: 'no',
+    ambienteObligatorio: false,
+    queryFija: {},
+    reintentable: {
+      automatico: ['409', 'FUNCION_NO_VERIFICABLE'],
+      manual: ['ERROR_GENERAL'],
+      nunca: ['FUNCION_NO_CONTRATADA', 'PRODUCCION_NO_HABILITADA'],
     },
   },
   portabilidad_v1_sesiones: {

@@ -39,6 +39,7 @@ export interface ParamsDeOperacion {
   certificados_v1_validar: ParamsDelContrato<'certificados_v1_validar'>;
   empresas_v1_datos: ParamsDelContrato<'empresas_v1_datos'>;
   empresas_v1_permisos: ParamsDelContrato<'empresas_v1_permisos'>;
+  portabilidad_v1_estado: ParamsDelContrato<'portabilidad_v1_estado'>;
   portabilidad_v1_sesiones: ParamsDelContrato<'portabilidad_v1_sesiones'>;
   respaldos_v1_consultar: ParamsDelContrato<'respaldos_v1_consultar'>;
   respaldos_v1_descargar: ParamsDelContrato<'respaldos_v1_descargar', {}, 'formato'>;
@@ -391,6 +392,17 @@ export interface Recursos {
   };
   readonly portabilidad: {
     /**
+     * Consultar el estado de la portabilidad de una empresa.
+     *
+     * Operación `portabilidad_v1_estado` del contrato.
+     *
+     * @see https://developers.enrolamiento.cl/docs/referencia/
+     */
+    estado(
+      params?: ParamsDe<'portabilidad_v1_estado'>,
+      opciones?: OpcionesDePedido,
+    ): PromesaDeApi<RespuestaDe<'portabilidad_v1_estado'>>;
+    /**
      * Crear una sesión del widget de portabilidad para una empresa.
      *
      * Operación `portabilidad_v1_sesiones` del contrato.
@@ -515,6 +527,8 @@ export function recursos(pedir: Pedir): Recursos {
         pedir(OPERACIONES['empresas_v1_permisos'], params ?? {}, opciones),
     },
     portabilidad: {
+      estado: (params, opciones) =>
+        pedir(OPERACIONES['portabilidad_v1_estado'], params ?? {}, opciones),
       sesiones: (params, opciones) =>
         pedir(OPERACIONES['portabilidad_v1_sesiones'], params ?? {}, opciones),
     },

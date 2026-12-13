@@ -288,6 +288,9 @@ export const EJEMPLOS: { readonly [id: string]: Readonly<Record<string, unknown>
     Contrasenna: '********',
     Data: 'MIIC',
   },
+  portabilidad_v1_estado: {
+    rut: '11111111-1',
+  },
   portabilidad_v1_sesiones: {
     email: 'contacto@ejemplo.cl',
     prueba: false,

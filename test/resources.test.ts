@@ -14,6 +14,10 @@ import { EJEMPLOS } from './smoke/examples.generated.js';
 const CONTRATO = JSON.parse(readFileSync('contract/openapi.json', 'utf8'));
 const RUT = '11111111-1';
 
+/** El ejemplo `copiando` de `portabilidad_v1_estado` en el contrato: la copia de los documentos en curso. */
+const EJEMPLO_DE_ESTADO =
+  CONTRATO.paths['/v1/portabilidad/estado'].get.responses['200'].content['application/json'].examples.copiando.value;
+
 interface PedidoVisto {
   url: URL;
   metodo: string;
@@ -77,7 +81,7 @@ function metodo(cliente: Enrolamiento, camino: string[]): (params?: object, opci
 test('la superficie es exactamente la del contrato', () => {
   const { cliente } = clienteFalso();
   const esperados = metodosDelContrato().map(({ camino }) => camino.join('.'));
-  expect(esperados).toHaveLength(34);
+  expect(esperados).toHaveLength(35);
   expect(metodosDelCliente(cliente).sort()).toEqual(esperados.sort());
   expect(Object.keys(cliente).sort()).toEqual(['caf', 'certificaciones', 'certificados', 'empresas', 'portabilidad', 'respaldos']);
   expect(Object.keys(cliente.certificaciones).sort()).toEqual(['v1', 'v2']);
@@ -136,6 +140,24 @@ test('caf.descargar manda Data y Contrasenna en el cuerpo y cantidad en la ruta'
   expect(Object.fromEntries(pedido.url.searchParams)).toEqual({ ambiente: '0', ultimoFolio: '100' });
   expect(pedido.cabeceras.get('X-Consultar-Sii')).toBe('forzar');
   expect(pedido.cuerpo).toEqual({ Data: 'MIIC', Contrasenna: 'secreta' });
+});
+
+test('portabilidad.estado llama a GET /v1/portabilidad/estado con rut en la query y devuelve el estado', async () => {
+  const estado = EJEMPLO_DE_ESTADO;
+  const { cliente, pedidos } = clienteFalso(estado);
+  expect(await cliente.portabilidad.estado({ rut: RUT })).toEqual(estado);
+  expect(pedidos).toHaveLength(1);
+  expect(pedidos[0]!.metodo).toBe('GET');
+  expect(pedidos[0]!.url.href).toBe('https://api.enrolamiento.cl/v1/portabilidad/estado?rut=11111111-1');
+  expect(pedidos[0]!.cuerpo).toBeUndefined();
+  expect(pedidos[0]!.cabeceras.get('Authorization')).toMatch(/^Basic /);
+});
+
+test('portabilidad.estado manda el rut con puntos tal como viene: la API lo acepta así', async () => {
+  const { cliente, pedidos } = clienteFalso(EJEMPLO_DE_ESTADO);
+  await cliente.portabilidad.estado({ rut: '11.111.111-1' });
+  expect(pedidos[0]!.url.searchParams.get('rut')).toBe('11.111.111-1');
+  expect(pedidos[0]!.url.search).toBe('?rut=11.111.111-1');
 });
 
 test('respaldos.descargar pide formato=json', async () => {
@@ -200,11 +222,13 @@ describe('métodos sin parámetros obligatorios', () => {
     return !obligatorio && op.requestBody?.required !== true;
   });
 
-  test('son las de estadísticas, listar respaldos y las dos de certificados', () => {
+  // `rut` de `portabilidad.estado` no es obligatorio en el contrato: sin él, la API responde el 500 `ERROR_GENERAL`.
+  test('son las de estadísticas, listar respaldos, el estado de la portabilidad y las dos de certificados', () => {
     expect(sinObligatorios.map(({ id }) => id).sort()).toEqual([
       'certificaciones_v1_stats',
       'certificados_v1_descargar_e_cert',
       'certificados_v1_solicitar',
+      'portabilidad_v1_estado',
       'respaldos_v1_listar',
     ]);
   });

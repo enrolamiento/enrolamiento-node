@@ -58,13 +58,13 @@ El cliente tiene un método por operación de la API, agrupados como en la
 | `caf` | `anulacionMasivaAnular`, `anulacionMasivaListar`, `anulados`, `anular`, `consulta`, `descargar`, `detalleFolios`, `detalleFoliosTodos`, `estadoFolios`, `listar`, `olvidarMemoria`, `reobtener`, `vencidos` |
 | `certificados` | `descargarECert`, `solicitar`, `validar` |
 | `empresas` | `datos`, `permisos` |
-| `portabilidad` | `sesiones` |
+| `portabilidad` | `estado`, `sesiones` |
 | `respaldos` | `consultar`, `descargar`, `listar` |
 
 Cada método recibe un solo objeto con los nombres de campo de la API, sin traducir (`rut`, `tipoDocumento`,
 `Data`, `Contrasenna`), y devuelve el JSON de la respuesta 200, ya parseado. Las opciones del cliente y de cada
-llamada, los tiempos de espera, `conRespuesta()`, la memoria de rechazos, `respaldos.descargar` y la sesión del
-widget están en [Uso avanzado](https://github.com/enrolamiento/enrolamiento-node/blob/main/docs/avanzado.md).
+llamada, los tiempos de espera, `conRespuesta()`, la memoria de rechazos, `respaldos.descargar`, la sesión del
+widget y el estado de la portabilidad están en [Uso avanzado](https://github.com/enrolamiento/enrolamiento-node/blob/main/docs/avanzado.md).
 
 ## `ambiente`
 
@@ -202,7 +202,7 @@ const enrolamiento = new Enrolamiento({ ambiente: Ambiente.Homologacion });
 ## Versión del contrato
 
 El SDK se genera del contrato OpenAPI publicado en https://developers.enrolamiento.cl/openapi.json. Esta versión
-se generó de la **1.20.0** del contrato, la misma que exporta `VERSION_DEL_CONTRATO`:
+se generó de la **1.21.0** del contrato, la misma que exporta `VERSION_DEL_CONTRATO`:
 
 ```ts
 import { VERSION, VERSION_DEL_CONTRATO } from 'enrolamiento';
