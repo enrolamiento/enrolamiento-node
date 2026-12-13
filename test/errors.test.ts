@@ -271,6 +271,96 @@ describe('los códigos nuevos de v1/portabilidad/sesiones (contrato 1.19.0)', ()
   });
 });
 
+describe('los errores de v1/portabilidad/estado (contrato 1.21.0)', () => {
+  /** Un cliente cuyo `fetch` responde siempre `respuesta()` y cuenta las llamadas; `estado()` consulta 11111111-1. */
+  function clienteQueResponde(respuesta: () => Response) {
+    const cuenta = { llamadas: 0 };
+    const fetch: typeof globalThis.fetch = async () => {
+      cuenta.llamadas += 1;
+      return respuesta();
+    };
+    const cliente = new Enrolamiento({ usuario: '77777777-7', apikey: 'clave-de-prueba', fetch, maxReintentos: 3 });
+    const estado = () => cliente.portabilidad.estado({ rut: '11111111-1' }).then(() => null, (error: unknown) => error);
+    return { cuenta, estado };
+  }
+
+  // Los dos 403 tal como los responde la API: código en X-Codigo-Error y al abrir el cuerpo, X-Reintentable: no.
+  const CASOS_403 = [
+    [
+      'FUNCION_NO_CONTRATADA',
+      'La funcion respaldo no esta contratada para esta cuenta. Activela en Mi plan: https://app.enrolamiento.cl/MiPlan.',
+    ],
+    [
+      'PRODUCCION_NO_HABILITADA',
+      'Su cuenta todavía no crea sesiones reales. Complete Portabilidad › Pasar a producción en el portal, o mande prueba en true.',
+    ],
+  ] as const;
+
+  test.each(CASOS_403)('%s es ErrorDeNegocio con código, no reintentable y sin reintento automático', async (codigo, mensaje) => {
+    const { cuenta, estado } = clienteQueResponde(
+      () =>
+        new Response(`${codigo}:${mensaje}`, {
+          status: 403,
+          headers: { 'X-Codigo-Error': codigo, 'X-Reintentable': 'no', 'Cache-Control': 'no-store' },
+        }),
+    );
+    const e = await estado();
+
+    expect(e).toBeInstanceOf(ErrorDeNegocio);
+    expect(e).toMatchObject({ status: 403, codigo, subcodigo: null, mensaje, reintentable: 'no', operacion: 'portabilidad_v1_estado' });
+    expect(cuenta.llamadas).toBe(1);
+    expect(OPERACIONES.portabilidad_v1_estado!.reintentable.nunca).toContain(codigo);
+  });
+
+  test('FUNCION_NO_VERIFICABLE (503) se reintenta solo, respetando Retry-After, y la respuesta siguiente sale bien', async () => {
+    let llamadas = 0;
+    const estadoInicial = { rut: '11111111-1', paso: 2, pantalla: 'certificado', siguiente_consulta_en: 0 };
+    const fetch: typeof globalThis.fetch = async () => {
+      llamadas += 1;
+      if (llamadas === 1) {
+        return new Response(
+          'FUNCION_NO_VERIFICABLE:No se pudo verificar si la funcion respaldo esta contratada para esta cuenta. Reintente en unos segundos.',
+          {
+            status: 503,
+            headers: { 'X-Codigo-Error': 'FUNCION_NO_VERIFICABLE', 'X-Reintentable': 'si', 'Retry-After': '0' },
+          },
+        );
+      }
+      return new Response(JSON.stringify(estadoInicial), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+    const cliente = new Enrolamiento({ usuario: '77777777-7', apikey: 'clave-de-prueba', fetch, maxReintentos: 3 });
+
+    expect(await cliente.portabilidad.estado({ rut: '11111111-1' })).toEqual(estadoInicial);
+    expect(llamadas).toBe(2);
+    expect(OPERACIONES.portabilidad_v1_estado!.reintentable.automatico).toContain('FUNCION_NO_VERIFICABLE');
+  });
+
+  test('ERROR_GENERAL (500) no se reintenta solo: es manual en el contrato', async () => {
+    const { cuenta, estado } = clienteQueResponde(
+      () =>
+        new Response('ERROR_GENERAL:El RUT no puede ser nulo.', {
+          status: 500,
+          headers: { 'X-Codigo-Error': 'ERROR_GENERAL', 'X-Reintentable': 'no', 'Cache-Control': 'no-store' },
+        }),
+    );
+    const e = await estado();
+
+    expect(e).toBeInstanceOf(ErrorDeNegocio);
+    expect(e).toMatchObject({ status: 500, codigo: 'ERROR_GENERAL', mensaje: 'El RUT no puede ser nulo.', operacion: 'portabilidad_v1_estado' });
+    expect(cuenta.llamadas).toBe(1);
+    expect(OPERACIONES.portabilidad_v1_estado!.reintentable.manual).toContain('ERROR_GENERAL');
+  });
+
+  test('el 404 sin cuerpo del widget apagado es ErrorDeNegocio sin código y no se reintenta', async () => {
+    const { cuenta, estado } = clienteQueResponde(() => new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } }));
+    const e = await estado();
+
+    expect(e).toBeInstanceOf(ErrorDeNegocio);
+    expect(e).toMatchObject({ status: 404, codigo: null, operacion: 'portabilidad_v1_estado' });
+    expect(cuenta.llamadas).toBe(1);
+  });
+});
+
 // Los tres textos fijos de sdk-conformance, GUIDELINES §5 «Los textos fijos»: exactos, los vectores comparan el texto
 // completo.
 const HTML_CON_MENSAJE =

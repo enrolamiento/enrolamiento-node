@@ -6,6 +6,22 @@ Todos los cambios relevantes de este paquete se anotan aquí. El formato sigue
 
 ## Sin publicar
 
+## 0.11.0 - 2026-12-13
+
+Generada de la versión **1.21.0** del contrato OpenAPI de la API de Enrolamiento (la 0.10.0, de la 1.20.0).
+
+### Agregado
+
+- `portabilidad.estado({ rut })` (contrato 1.21.0, `GET /v1/portabilidad/estado`): en qué va la portabilidad de una
+  empresa, por RUT, lo mismo que le muestra el widget, con o sin el widget abierto. Devuelve `paso`, `pantalla`,
+  `etapas`, `accion`, `avance` (la copia de los documentos desde el SII, cuando `pantalla` es `'respaldando'`),
+  `finalizada`, `resolucion`, `resumen`, `siguiente_consulta_en` (cuántos segundos esperar antes de volver a
+  consultar) y `actualizado`; el tipo es `RespuestaDe<'portabilidad_v1_estado'>`. Solo lee: no crea sesiones ni
+  consulta al SII. `FUNCION_NO_VERIFICABLE` se reintenta solo, respetando `Retry-After`; `FUNCION_NO_CONTRATADA` y
+  `PRODUCCION_NO_HABILITADA` (403) nunca, y `ERROR_GENERAL` (sin `rut` o con uno inválido) tampoco: corrija el RUT.
+  El contrato no marca `rut` como obligatorio y el SDK no lo exige, pero páselo siempre. Ver
+  [Uso avanzado](https://github.com/enrolamiento/enrolamiento-node/blob/main/docs/avanzado.md#el-estado-de-la-portabilidad).
+
 ## 0.10.0 - 2026-12-11
 
 Generada de la versión **1.20.0** del contrato OpenAPI de la API de Enrolamiento (la 0.9.0, de la 1.19.0).

@@ -1,7 +1,7 @@
 # Uso avanzado
 
 Las opciones del cliente y de cada llamada, los tiempos de espera, `conRespuesta()`, la memoria de rechazos, la
-descarga de respaldos y la sesión del widget. Volver al [README](../README.md).
+descarga de respaldos, la sesión del widget y el estado de la portabilidad. Volver al [README](../README.md).
 
 ## Parámetros de cada método
 
@@ -210,3 +210,44 @@ try {
   }
 }
 ```
+
+## El estado de la portabilidad
+
+`portabilidad.estado` dice, por RUT, en qué va la portabilidad de una empresa: lo mismo que le muestra el widget,
+con o sin el widget abierto. Sirve para seguir el avance desde su servidor después de que la sesión venció o la
+empresa cerró la pestaña, sobre todo mientras se copian sus documentos desde el SII (`pantalla` `'respaldando'`),
+que puede tardar horas. Solo lee: no crea sesiones, no cambia nada y no consulta al SII.
+
+```ts
+import Enrolamiento from 'enrolamiento';
+
+const enrolamiento = new Enrolamiento();
+
+const estado = await enrolamiento.portabilidad.estado({ rut: '11111111-1' });
+
+if (estado.avance) {
+  console.log(`Copiando: ${estado.avance.completos ?? 0} de ${estado.avance.listados ?? '?'} documentos`);
+}
+if (estado.siguiente_consulta_en > 0) {
+  // Vuelva a consultar en estado.siguiente_consulta_en segundos.
+}
+```
+
+- Pase siempre `rut`, con o sin puntos (`11111111-1` o `11.111.111-1`). El contrato no lo marca obligatorio, así que
+  el SDK no lo exige, pero sin él, o con un RUT inválido, la API responde el 500 `ERROR_GENERAL`
+  (`ErrorDeNegocio`), que el SDK no reintenta: corrija el RUT.
+- Consulte según `siguiente_consulta_en`, los segundos que conviene esperar (60 mientras se copian los documentos);
+  `0` dice que no hace falta volver a consultar hasta que algo cambie de su lado. Más seguido no trae nada nuevo, y
+  cada consulta cuenta para el rate limit.
+- La respuesta trae siempre todas las claves, con `null` explícito: `avance` no es `null` exactamente cuando
+  `pantalla` es `'respaldando'`, y `finalizada` es `true` solo cuando `pantalla` es `'cierre'`. Puede sumar claves en
+  una versión menor de la API: ignore las que no conozca.
+- La confirmación sigue siendo el webhook (`certificacion.finalizada`, `respaldo.finalizado`): esta lectura es para
+  mostrar el avance, no para activar nada.
+- Un RUT que su cuenta no tiene en portabilidad responde igual, con el estado inicial (`paso` 2, `pantalla`
+  `'certificado'`, las cinco etapas `'pendiente'`). No ve las sesiones de prueba: para probar la integración, use el
+  [sandbox](#sandbox).
+- Pide lo mismo que una sesión real: el respaldo MiPyme contratado y su cuenta habilitada en producción. Si no,
+  `ErrorDeNegocio` 403 con `FUNCION_NO_CONTRATADA` o `PRODUCCION_NO_HABILITADA`, que el SDK no reintenta.
+  `FUNCION_NO_VERIFICABLE` (503) sí se reintenta solo, respetando `Retry-After`. Con el widget apagado en el servidor,
+  la respuesta es el 404 sin cuerpo (`ErrorDeNegocio` con `status` 404 y `codigo` `null`): no lo reintente.

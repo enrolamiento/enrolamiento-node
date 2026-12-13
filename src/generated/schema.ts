@@ -929,6 +929,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/portabilidad/estado": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar el estado de la portabilidad de una empresa.
+         * @description Su servidor pregunta, con su usuario y su `APIKey`, en qué va la portabilidad de una empresa: lo mismo que
+         *     le muestra el widget, con o sin el widget abierto. Sirve para seguir el avance desde su sistema después de
+         *     que la sesión del widget venció o la empresa cerró la pestaña, sobre todo mientras se copian sus
+         *     documentos desde el SII (`pantalla` `respaldando`), que puede tardar horas. Solo lee: no crea sesiones, no
+         *     cambia nada y no consulta al SII.
+         *
+         *     - **Sondee según `siguiente_consulta_en`.** Es la cantidad de segundos que conviene esperar antes de la
+         *       próxima consulta (60 mientras se copian los documentos); `0` dice que no hace falta volver a consultar.
+         *       Consultar más seguido no trae nada nuevo: la respuesta puede tener hasta 10 segundos, y el número de
+         *       documentos copiados cambia cada pocos minutos. Cada consulta cuenta para el rate limit.
+         *     - **La confirmación sigue siendo el webhook.** `certificacion.finalizada` y `respaldo.finalizado` llegan
+         *       firmados a su servidor; esta lectura es para mostrar el avance, no para activar nada.
+         *     - **Un RUT que su cuenta no tiene en portabilidad responde 200 igual**, con el estado inicial: `paso` 2,
+         *       `pantalla` `certificado`, las cinco etapas `pendiente` y `siguiente_consulta_en` 0. Es la misma
+         *       respuesta para una empresa que no empezó y para una de otra cuenta.
+         *     - **No ve las sesiones de prueba.** Una sesión de prueba recorre un guion que vive en la sesión; esta
+         *       lectura muestra solo el proceso real de la empresa. Para probar la integración, use el sandbox.
+         *     - **Las mismas condiciones que una sesión real:** la función de respaldo MiPyme contratada (`403`
+         *       `FUNCION_NO_CONTRATADA`, `503` `FUNCION_NO_VERIFICABLE`) y su cuenta habilitada en producción (`403`
+         *       `PRODUCCION_NO_HABILITADA`). La llave del trial de Portabilidad no abre esta operación: responde `401`.
+         */
+        get: operations["portabilidad_v1_estado"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/portabilidad/sesiones": {
         parameters: {
             query?: never;
@@ -1561,6 +1600,105 @@ export interface components {
          * @enum {integer}
          */
         EstadoCertificacion: 0 | 1 | 2 | 3;
+        /** @description En qué va la portabilidad de una empresa: lo mismo que el widget le muestra. Las claves vienen siempre, en el orden de esta tabla, con `null` explícito. Los ejemplos de la referencia muestran las claves ordenadas alfabéticamente: el orden real es el de esta tabla. Puede sumar claves nuevas al final en una versión menor: ignore las que no conozca. */
+        EstadoDePortabilidad: {
+            /** @description `null`, o lo que el proceso espera para seguir: el mismo código de la acción requerida que muestra el widget y que lleva el aviso `portabilidad.requiere_accion`. */
+            accion: {
+                /** @description El código de la acción, por ejemplo `CERT_EXPIRADO` o `RESPALDO_FALLIDO`. */
+                codigo: string;
+            } | null;
+            /**
+             * Format: date-time
+             * @description Cuándo se calculó la respuesta: `aaaa-MM-ddTHH:mm:ss` con el desfase horario de Chile, `-03:00` o `-04:00` según la época del año. Puede tener hasta 10 segundos.
+             */
+            actualizado: string;
+            /** @description En qué va la copia de los documentos desde el SII. No es `null` exactamente cuando `pantalla` es `respaldando`. Da el número de documentos, no un porcentaje ni un tiempo estimado. El número cambia cada pocos minutos. */
+            avance: {
+                /**
+                 * Format: int32
+                 * @description Cuántos ya se copiaron, de 0 a `listados`; `null` junto con `listados`.
+                 */
+                completos: number | null;
+                /**
+                 * @description `buscando`: todavía se arma la lista de documentos. `copiando`: se copian. `revisando`: se revisan los copiados y se completan los que faltan. `reintentando`: el último intento no copió ningún documento y se vuelve a intentar solo; los contadores siguen.
+                 * @enum {string}
+                 */
+                etapa: "buscando" | "copiando" | "revisando" | "reintentando";
+                /**
+                 * Format: int32
+                 * @description Cuántos documentos hay que copiar; `null` mientras no se sabe.
+                 */
+                listados: number | null;
+                /**
+                 * Format: date-time
+                 * @description Cuándo se vuelve a intentar, con el desfase horario de Chile, si la copia está en espera; `null` si no lo está.
+                 */
+                proximo_intento: string | null;
+            } | null;
+            /** @description Las cinco etapas de la certificación, siempre en este orden. */
+            etapas: {
+                /**
+                 * @description La etapa.
+                 * @enum {string}
+                 */
+                clave: "configuracion" | "set_de_pruebas" | "simulacion" | "intercambio" | "muestras_impresas";
+                /**
+                 * @description Si la etapa está hecha, en curso o pendiente.
+                 * @enum {string}
+                 */
+                estado: "hecha" | "en_curso" | "pendiente";
+            }[];
+            /** @description `true` solo cuando `pantalla` es `cierre`. */
+            finalizada: boolean;
+            /**
+             * @description La pantalla del widget. `certificado` es el comienzo (también para un RUT que su cuenta no conoce); `preparando` y `certificando`, la certificación en curso; `accion_requerida`, el proceso espera algo (ver `accion`); `respaldando`, la copia de los documentos desde el SII (ver `avance`); `declarar` y `declarando`, la declaración ante el SII; `esperando_resolucion`, la espera de la resolución; `cierre`, terminó.
+             * @enum {string}
+             */
+            pantalla: "certificado" | "certificando" | "accion_requerida" | "respaldando" | "declarar" | "esperando_resolucion" | "cierre" | "preparando" | "declarando";
+            /**
+             * Format: int32
+             * @description El paso del widget, de 1 a 8.
+             */
+            paso: number;
+            /** @description `null`, o la resolución del SII, cuando ya la hay. */
+            resolucion: {
+                /**
+                 * Format: date
+                 * @description La fecha de la resolución, `aaaa-MM-dd`, o `null` si no se conoce.
+                 */
+                fecha: string | null;
+                /**
+                 * Format: int64
+                 * @description El número de la resolución.
+                 */
+                numero: number;
+            } | null;
+            /** @description `null`, o los contadores del respaldo terminado. */
+            resumen: {
+                /**
+                 * Format: int32
+                 * @description Documentos emitidos en el respaldo.
+                 */
+                emitidos: number | null;
+                /**
+                 * Format: int32
+                 * @description Documentos que no se pudieron copiar.
+                 */
+                faltantes: number | null;
+                /**
+                 * Format: int32
+                 * @description Documentos recibidos en el respaldo.
+                 */
+                recibidos: number | null;
+            } | null;
+            /** @description El RUT consultado, sin puntos, con guion y `K` mayúscula. */
+            rut: string;
+            /**
+             * Format: int32
+             * @description En cuántos segundos conviene volver a consultar. `0`: no hace falta volver a consultar hasta que algo cambie de su lado (por ejemplo, la empresa vuelve a abrir el widget).
+             */
+            siguiente_consulta_en: number;
+        };
         /**
          * Format: int32
          * @description Etapas por las que transita la certificación.
@@ -4578,6 +4716,133 @@ export interface operations {
             404: components["responses"]["ErrorNegocio"];
             409: components["responses"]["LimiteDeTasa"];
             500: components["responses"]["ErrorNegocio"];
+        };
+    };
+    portabilidad_v1_estado: {
+        parameters: {
+            query?: {
+                /** @description Obligatorio. El RUT de la empresa, con o sin puntos y con guion y dígito verificador (`11111111-1` o `11.111.111-1`, `k` en minúscula o mayúscula). Sin él, o con un RUT inválido, la respuesta es el 500 `ERROR_GENERAL`. */
+                rut?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description El estado de la portabilidad de la empresa. Mientras se copian sus documentos, `pantalla` es `respaldando` y `avance` dice en qué va la copia. */
+            200: {
+                headers: {
+                    /** @description Siempre `no-store`: no guarde esta respuesta en ninguna caché. */
+                    "Cache-Control"?: string;
+                    "RateLimit-Limit": components["headers"]["RateLimit-Limit"];
+                    "RateLimit-Remaining": components["headers"]["RateLimit-Remaining"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstadoDePortabilidad"];
+                };
+            };
+            401: components["responses"]["NoAutenticado"];
+            /**
+             * @description Su cuenta no puede leer el estado de una portabilidad real. La respuesta trae `X-Codigo-Error`,
+             *     `X-Reintentable: no` y `Cache-Control: no-store`. Ninguno se reintenta:
+             *
+             *     - `FUNCION_NO_CONTRATADA`: su cuenta no tiene contratado el respaldo MiPyme, la función que usa la
+             *       portabilidad. Actívelo en Mi plan, https://app.enrolamiento.cl/MiPlan, dentro de su cuenta del portal.
+             *     - `PRODUCCION_NO_HABILITADA`: su cuenta todavía no está habilitada en producción. Complete Portabilidad ›
+             *       Pasar a producción en el portal. El texto es el mismo de crear una sesión: `prueba` no aplica en esta
+             *       operación. Sale antes que `FUNCION_NO_CONTRATADA`.
+             */
+            403: {
+                headers: {
+                    /** @description Siempre `no-store`: no guarde esta respuesta en ninguna caché. */
+                    "Cache-Control"?: string;
+                    "RateLimit-Limit": components["headers"]["RateLimit-Limit"];
+                    "RateLimit-Remaining": components["headers"]["RateLimit-Remaining"];
+                    "X-Codigo-Error": components["headers"]["X-Codigo-Error"];
+                    "X-Reintentable": components["headers"]["X-Reintentable"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /** @example FUNCION_NO_CONTRATADA:La funcion respaldo no esta contratada para esta cuenta. Activela en Mi plan: https://app.enrolamiento.cl/MiPlan. */
+                    "text/plain": components["schemas"]["ErrorTextoPlano"];
+                };
+            };
+            /**
+             * @description **El widget está apagado en el servidor.** Mientras lo esté, esta operación responde 404 **sin
+             *     cuerpo** y con `Cache-Control: no-store`, a un request bien formado y con una credencial válida. No lo
+             *     reintente; la respuesta es la misma hasta que el widget se encienda. Un RUT que su cuenta no conoce no es
+             *     este 404: es un 200 con el estado inicial.
+             *
+             *     Un 404 con cuerpo es otra cosa: una URL que no corresponde a ninguna operación, como en el resto
+             *     de la API (ver la descripción de la API).
+             */
+            404: {
+                headers: {
+                    /** @description `no-store` en el 404 del widget apagado. */
+                    "Cache-Control"?: string;
+                    "RateLimit-Limit": components["headers"]["RateLimit-Limit"];
+                    "RateLimit-Remaining": components["headers"]["RateLimit-Remaining"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorFramework"];
+                    "text/html": string;
+                };
+            };
+            409: components["responses"]["LimiteDeTasa"];
+            /**
+             * @description Error de negocio en texto plano, `CODIGO:mensaje`, con `X-Codigo-Error`, `X-Reintentable` y
+             *     `Cache-Control: no-store`.
+             *
+             *     - Sin `rut`, o vacío: `ERROR_GENERAL:El RUT no puede ser nulo.`. Un `rut` que no es un RUT válido:
+             *       `ERROR_GENERAL:El rut … no es valido.`. Es el mismo error de RUT que crear una sesión; corríjalo, no lo
+             *       reintente. Se acepta con o sin puntos y con guion (`11.111.111-1` o `11111111-1`, `k` en minúscula o
+             *       mayúscula); un cero a la izquierda, un signo o un segundo guion lo hacen inválido.
+             *     - Ante una falla interna, `ERROR_GENERAL:No se pudo crear la sesion de portabilidad.`, con
+             *       `X-Reintentable: desconocido`. El texto es el de crear una sesión, pero esta operación no crea nada:
+             *       puede repetir la consulta.
+             */
+            500: {
+                headers: {
+                    /** @description Siempre `no-store` en los errores que arma la API. */
+                    "Cache-Control"?: string;
+                    "RateLimit-Limit": components["headers"]["RateLimit-Limit"];
+                    "RateLimit-Remaining": components["headers"]["RateLimit-Remaining"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "X-Codigo-Error": components["headers"]["X-Codigo-Error"];
+                    "X-Reintentable": components["headers"]["X-Reintentable"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorFramework"];
+                    "text/plain": components["schemas"]["ErrorTextoPlano"];
+                };
+            };
+            /**
+             * @description `FUNCION_NO_VERIFICABLE`: la API no pudo verificar en ese momento si su cuenta tiene contratado el
+             *     respaldo MiPyme, o si está habilitada en producción. Es una falla transitoria de nuestro lado. Repita el
+             *     mismo request pasados los segundos de `Retry-After`.
+             *
+             *     Trae `X-Codigo-Error`, `X-Reintentable: si`, `Retry-After` y `Cache-Control: no-store`.
+             */
+            503: {
+                headers: {
+                    /** @description Siempre `no-store`: no guarde esta respuesta en ninguna caché. */
+                    "Cache-Control"?: string;
+                    "RateLimit-Limit": components["headers"]["RateLimit-Limit"];
+                    "RateLimit-Remaining": components["headers"]["RateLimit-Remaining"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "X-Codigo-Error": components["headers"]["X-Codigo-Error"];
+                    "X-Reintentable": components["headers"]["X-Reintentable"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /** @example FUNCION_NO_VERIFICABLE:No se pudo verificar si la funcion respaldo esta contratada para esta cuenta. Reintente en unos segundos. */
+                    "text/plain": components["schemas"]["ErrorTextoPlano"];
+                };
+            };
         };
     };
     portabilidad_v1_sesiones: {

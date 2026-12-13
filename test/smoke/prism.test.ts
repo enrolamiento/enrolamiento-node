@@ -92,7 +92,7 @@ function metodo(objeto: Enrolamiento, camino: string[]): (params?: object, opcio
 const DEL_CONTRATO = operacionesDelContrato();
 
 test('hay un ejemplo, un método y una respuesta de ejemplo por operación', () => {
-  expect(Object.keys(OPERACIONES)).toHaveLength(34);
+  expect(Object.keys(OPERACIONES)).toHaveLength(35);
   expect(Object.keys(EJEMPLOS).sort()).toEqual(Object.keys(OPERACIONES).sort());
   expect([...DEL_CONTRATO.keys()].sort()).toEqual(Object.keys(OPERACIONES).sort());
   for (const [id, { respuesta }] of DEL_CONTRATO) expect(respuesta, id).not.toBeUndefined();

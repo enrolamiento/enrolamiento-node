@@ -39,11 +39,32 @@ function operacionesDelContrato(): { id: string; op: any; parametros: any[] }[] 
 
 test('una entrada por operación sin alias', () => {
   const sinAlias = operacionesDelContrato().filter(({ op }) => op['x-alias-de'] === undefined);
-  expect(Object.keys(OPERACIONES)).toHaveLength(34);
+  expect(Object.keys(OPERACIONES)).toHaveLength(35);
   expect(Object.keys(OPERACIONES).sort()).toEqual(sinAlias.map(({ id }) => id).sort());
   expect(OPERACIONES).not.toHaveProperty('empresas_v1_consultar');
   for (const [id, op] of Object.entries(OPERACIONES)) expect(op.id).toBe(id);
 });
+
+test('portabilidad_v1_estado: GET con rut en la query, sin cuerpo ni ambiente, idempotente (contrato 1.21.0)', () =>
+  expect(OPERACIONES.portabilidad_v1_estado).toEqual({
+    id: 'portabilidad_v1_estado',
+    metodo: 'GET',
+    ruta: '/v1/portabilidad/estado',
+    enRuta: [],
+    enQuery: ['rut'],
+    enCabecera: {},
+    enCuerpo: [],
+    cuerpo: 'ninguno',
+    idempotente: true,
+    ambiente: 'no',
+    ambienteObligatorio: false,
+    queryFija: {},
+    reintentable: {
+      automatico: ['409', 'FUNCION_NO_VERIFICABLE'],
+      manual: ['ERROR_GENERAL'],
+      nunca: ['FUNCION_NO_CONTRATADA', 'PRODUCCION_NO_HABILITADA'],
+    },
+  }));
 
 test('caf_v1_descargar', () =>
   expect(OPERACIONES.caf_v1_descargar).toMatchObject({
@@ -84,7 +105,7 @@ test('ambiente: query o ruta en toda operación que tiene un parámetro ambiente
     expect(OPERACIONES[id].ambiente, id).toBe(esperado);
     cuenta[esperado]++;
   }
-  expect(cuenta).toEqual({ no: 19, query: 14, ruta: 1 });
+  expect(cuenta).toEqual({ no: 20, query: 14, ruta: 1 });
 });
 
 test('ambienteObligatorio es true en toda operación que recibe ambiente, la marque el contrato o no', () => {
@@ -151,7 +172,7 @@ test('cuerpo plano en las operaciones con cuerpo JSON, ninguno en las demás', (
     expect(OPERACIONES[id].cuerpo, id).toBe(op.requestBody ? 'plano' : 'ninguno');
     cuenta[OPERACIONES[id].cuerpo]++;
   }
-  expect(cuenta).toEqual({ ninguno: 7, plano: 27 });
+  expect(cuenta).toEqual({ ninguno: 8, plano: 27 });
 });
 
 test('VERSION_DEL_CONTRATO es info.version del contrato', () => {
