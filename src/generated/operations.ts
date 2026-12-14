@@ -3,7 +3,7 @@
 import type { Operacion } from '../request.js';
 
 /** `info.version` del contrato del que salieron estas operaciones. */
-export const VERSION_DEL_CONTRATO = '1.21.1';
+export const VERSION_DEL_CONTRATO = '1.21.2';
 
 /** Una entrada por operación del contrato, por `operationId`. Los alias (`x-alias-de`) no están. */
 export const OPERACIONES: { readonly [id: string]: Operacion } = {
