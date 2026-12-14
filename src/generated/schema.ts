@@ -1013,6 +1013,16 @@ export interface paths {
          *
          *     Hasta la versión 1.18.0 esos dos casos respondían `404` sin cuerpo. El `404` sin cuerpo queda solo para el
          *     widget apagado en el servidor.
+         *
+         *     **El plan de Portabilidad (todavía no se exige).** Cuando se exija, una sesión real pedirá además el plan
+         *     de Portabilidad vigente, que se contrata en Mi plan, dentro de su cuenta del portal. Se revisa al
+         *     final, después de todo lo anterior: sin el plan, `403` `FUNCION_NO_CONTRATADA:La funcion portabilidad no
+         *     esta contratada para esta cuenta. Activela en Mi plan: https://app.enrolamiento.cl/MiPlan.`; si la API no
+         *     pudo verificarlo, `503` `FUNCION_NO_VERIFICABLE:No se pudo verificar si la funcion portabilidad esta
+         *     contratada para esta cuenta. Reintente en unos segundos.` (reintentable). En ninguno de los dos se crea
+         *     una sesión. Las sesiones de prueba no lo piden, ni la consulta de estado (`portabilidad_v1_estado`): con el
+         *     plan dado de baja, puede seguir consultando las empresas en curso. Mientras no se exija, la operación
+         *     responde como hasta ahora.
          */
         post: operations["portabilidad_v1_sesiones"];
         delete?: never;
@@ -2304,6 +2314,12 @@ export interface components {
          *     La API responde antes de ejecutar la operación: no se creó ninguna sesión. Trae
          *     `X-Codigo-Error`, `X-Reintentable: no` y `Cache-Control: no-store`.
          *
+         *     Cuando se exija el plan de Portabilidad para las sesiones reales (todavía no se exige), crear una
+         *     sesión real sin el plan vigente responderá este mismo `403` `FUNCION_NO_CONTRATADA`, con la
+         *     función `portabilidad` en el mensaje: `FUNCION_NO_CONTRATADA:La funcion portabilidad no esta
+         *     contratada para esta cuenta. Activela en Mi plan: https://app.enrolamiento.cl/MiPlan.`. Se
+         *     contrata también en Mi plan. No reintente.
+         *
          *     En v1/portabilidad/sesiones el mismo `403` trae también, con su `X-Codigo-Error`,
          *     `PORTABILIDAD_NO_HABILITADA` (las sesiones de prueba no están habilitadas para su cuenta) y
          *     `PRODUCCION_NO_HABILITADA` (su cuenta todavía no crea sesiones reales): la descripción de la operación
@@ -2331,6 +2347,11 @@ export interface components {
          * @description `FUNCION_NO_VERIFICABLE`: la API no pudo verificar en ese momento si su cuenta tiene contratado el
          *     respaldo MiPyme. Es una falla transitoria de nuestro lado, y la operación no se ejecutó: no se
          *     creó ninguna sesión. Repita el mismo request pasados los segundos de `Retry-After`.
+         *
+         *     Cuando se exija el plan de Portabilidad para las sesiones reales (todavía no se exige), el mismo
+         *     `503` saldrá también si la API no puede verificar el plan, con la función `portabilidad` en el
+         *     mensaje: `FUNCION_NO_VERIFICABLE:No se pudo verificar si la funcion portabilidad esta contratada
+         *     para esta cuenta. Reintente en unos segundos.`. Se reintenta igual.
          *
          *     Trae `X-Codigo-Error`, `X-Reintentable: si`, `Retry-After` y `Cache-Control: no-store`.
          */

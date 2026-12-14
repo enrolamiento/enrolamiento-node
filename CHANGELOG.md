@@ -6,6 +6,19 @@ Todos los cambios relevantes de este paquete se anotan aquí. El formato sigue
 
 ## Sin publicar
 
+## 0.11.2 - 2026-12-14
+
+Generada de la versión **1.21.2** del contrato OpenAPI de la API de Enrolamiento (la 0.11.1, de la 1.21.1).
+
+### Cambiado
+
+- Contrato 1.21.2, solo texto: la documentación de los tipos generados de `portabilidad.sesiones` anota un requisito
+  más de las sesiones reales, **que todavía no se exige**: el plan de Portabilidad vigente, que se contrata en Mi
+  plan. Cuando se exija, sin el plan saldrá el `403` `FUNCION_NO_CONTRATADA` de siempre, con la función
+  `portabilidad` en el mensaje (no se reintenta), y si la API no puede verificarlo, el `503`
+  `FUNCION_NO_VERIFICABLE` (reintentable). No lo piden las sesiones de prueba ni `portabilidad.estado`. Sin
+  cambios en la API del SDK: hoy la operación responde como hasta ahora.
+
 ## 0.11.1 - 2026-12-13
 
 Generada de la versión **1.21.1** del contrato OpenAPI de la API de Enrolamiento (la 0.11.0, de la 1.21.0).

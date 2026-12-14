@@ -202,7 +202,7 @@ const enrolamiento = new Enrolamiento({ ambiente: Ambiente.Homologacion });
 ## Versión del contrato
 
 El SDK se genera del contrato OpenAPI publicado en https://developers.enrolamiento.cl/openapi.json. Esta versión
-se generó de la **1.21.1** del contrato, la misma que exporta `VERSION_DEL_CONTRATO`:
+se generó de la **1.21.2** del contrato, la misma que exporta `VERSION_DEL_CONTRATO`:
 
 ```ts
 import { VERSION, VERSION_DEL_CONTRATO } from 'enrolamiento';
