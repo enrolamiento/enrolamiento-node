@@ -3,7 +3,7 @@
 import type { Operacion } from '../request.js';
 
 /** `info.version` del contrato del que salieron estas operaciones. */
-export const VERSION_DEL_CONTRATO = '1.21.2';
+export const VERSION_DEL_CONTRATO = '1.23.0';
 
 /** Una entrada por operación del contrato, por `operationId`. Los alias (`x-alias-de`) no están. */
 export const OPERACIONES: { readonly [id: string]: Operacion } = {
@@ -26,6 +26,11 @@ export const OPERACIONES: { readonly [id: string]: Operacion } = {
       automatico: ['409'],
       manual: [
         'CERT_ERROR',
+        'CNX_HTTP_ERROR_500',
+        'CNX_HTTP_ERROR_CLOSED',
+        'CNX_HTTP_ERROR_REMOTE',
+        'CNX_HTTP_ERROR_SSLTLS',
+        'CNX_HTTP_ERROR_TIMEOUT',
         'ERROR_GENERAL',
         'FUNCION_NO_VERIFICABLE',
         'SEC_USER_NOT_AUTHENTICATED',
@@ -218,6 +223,7 @@ export const OPERACIONES: { readonly [id: string]: Operacion } = {
         'AUT_COMP_OR_REP_SITUATION',
         'AUT_DOCTYPE_NOT_AUTHORIZED',
         'AUT_FOLIOS_SUFICIENTES',
+        'AUT_TIPO_DOCUMENTO_DENEGADO',
         'CAF_DENIED_SII_EXCEED',
         'CAF_DENIED_SII_NOTENOUGH',
         'CERT_AUTH_NOT_CONFIGURED',
