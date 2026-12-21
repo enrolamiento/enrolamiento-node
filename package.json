@@ -60,13 +60,13 @@
     "preparar": "node scripts/preparar-version.mjs"
   },
   "devDependencies": {
-    "@arethetypeswrong/cli": "0.18.5",
+    "@arethetypeswrong/cli": "0.18.6",
     "@stoplight/prism-cli": "5.14.2",
     "@stryker-mutator/core": "10.1.1",
     "@stryker-mutator/vitest-runner": "10.1.1",
-    "@types/node": "22.20.7",
-    "fast-check": "4.11.0",
-    "fflate": "0.8.3",
+    "@types/node": "22.20.8",
+    "fast-check": "5.0.1",
+    "fflate": "0.8.4",
     "openapi-typescript": "7.13.0",
     "publint": "0.3.25",
     "typescript": "5.9.3",
