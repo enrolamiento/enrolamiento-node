@@ -139,6 +139,19 @@ describe('decidirReintento: una fila de la tabla por test, en orden', () => {
     expect(decidirReintento(CAF_DESCARGAR, bloqueo, 1, OPCIONES)).toEqual({ reintentar: true, esperaMs: 5000 });
   });
 
+  test.each(['certificaciones_v1_crear', 'certificaciones_v2_crear'])(
+    '%s: ALTA_EN_CURSO se reintenta con la espera por omisión; el 504 de la capa de entrada, no',
+    (id) => {
+      const crear = OPERACIONES[id]!;
+      expect(crear.idempotente).toBe(false);
+      // Llega sin X-Codigo-Error: el código sale del cuerpo. Sus 30 s caben justo en `esperaMaximaMs` por omisión.
+      const enCurso = error(429, 'ALTA_EN_CURSO:Hay un alta en curso para este RUT.', { 'Retry-After': '30' });
+      expect(enCurso).toMatchObject({ name: 'ErrorDeNegocio', codigo: 'ALTA_EN_CURSO' });
+      expect(decidirReintento(crear, enCurso, 1, OPCIONES)).toEqual({ reintentar: true, esperaMs: 30000 });
+      expect(decidirReintento(crear, tiempoAgotadoDeLaApi(), 1, OPCIONES)).toEqual(NO);
+    },
+  );
+
   test('Retry-After ausente, no numérico o negativo cae al retroceso', () => {
     for (const valor of ['', 'abc', '-5', '1.5', 'Wed, 21 Oct 2026 07:28:00 GMT']) {
       expect(decidirReintento(CONSULTAR, conCodigo('SII_ERROR_CXN', { 'Retry-After': valor }), 1, OPCIONES)).toEqual({

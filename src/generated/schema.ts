@@ -4164,7 +4164,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Respuesta exitosa. */
+            /** @description La certificación creada, o la que este cliente ya tiene en curso para la empresa, del mismo tipo (DTE o boleta). Dos crear del mismo RUT se atienden de a uno: el segundo espera al primero (hasta 90 segundos); si la espera vence, responde 429 (ALTA_EN_CURSO) con el header Retry-After: reintentar pasados esos segundos. */
             200: {
                 headers: {
                     "RateLimit-Limit": components["headers"]["RateLimit-Limit"];
@@ -4226,6 +4226,20 @@ export interface operations {
             };
             404: components["responses"]["ErrorNegocio"];
             409: components["responses"]["LimiteDeTasa"];
+            /** @description Ya hay otro crear en curso para este RUT. Los crear del mismo RUT se atienden de a uno, aunque los pida otro cliente de la API: la API espera primero a que el otro termine (hasta 90 segundos) y entonces responde como si llegara después. Si la espera vence, responde 429: el request no se ejecutó. Espere los segundos de Retry-After y repita el mismo crear: si el otro creó la certificación, la respuesta es esa certificación, sin crear otra. Con esa espera, la capa de entrada de la API puede cortar antes con un 504 en HTML, sin código: en ese caso repita pasados 30 segundos, igual que ante el 429. */
+            429: {
+                headers: {
+                    "RateLimit-Limit": components["headers"]["RateLimit-Limit"];
+                    "RateLimit-Remaining": components["headers"]["RateLimit-Remaining"];
+                    /** @description Segundos a esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    /** @example ALTA_EN_CURSO:Hay un alta en curso para este RUT. Reintente en unos segundos. */
+                    "text/plain": components["schemas"]["ErrorTextoPlano"];
+                };
+            };
             500: components["responses"]["ErrorNegocio"];
         };
     };
@@ -5314,7 +5328,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Respuesta exitosa. */
+            /** @description La certificación creada. Si este cliente ya tiene una certificación en curso para la empresa, del mismo tipo (DTE o boleta), la devuelve sin crear otra y sin validar el certificado ante el SII. Dos crear del mismo RUT se atienden de a uno: el segundo espera al primero (hasta 90 segundos) y responde lo mismo que él; si la espera vence, responde 429 (ALTA_EN_CURSO) con el header Retry-After: reintentar pasados esos segundos. */
             200: {
                 headers: {
                     "RateLimit-Limit": components["headers"]["RateLimit-Limit"];
@@ -5376,6 +5390,20 @@ export interface operations {
             };
             404: components["responses"]["ErrorNegocio"];
             409: components["responses"]["LimiteDeTasa"];
+            /** @description Ya hay otro crear en curso para este RUT. Los crear del mismo RUT se atienden de a uno, aunque los pida otro cliente de la API: la API espera primero a que el otro termine (hasta 90 segundos) y entonces responde como si llegara después. Si la espera vence, responde 429: el request no se ejecutó. Espere los segundos de Retry-After y repita el mismo crear: si el otro creó la certificación, la respuesta es esa certificación, sin crear otra. Con esa espera, la capa de entrada de la API puede cortar antes con un 504 en HTML, sin código: en ese caso repita pasados 30 segundos, igual que ante el 429. */
+            429: {
+                headers: {
+                    "RateLimit-Limit": components["headers"]["RateLimit-Limit"];
+                    "RateLimit-Remaining": components["headers"]["RateLimit-Remaining"];
+                    /** @description Segundos a esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    /** @example ALTA_EN_CURSO:Hay un alta en curso para este RUT. Reintente en unos segundos. */
+                    "text/plain": components["schemas"]["ErrorTextoPlano"];
+                };
+            };
             500: components["responses"]["ErrorNegocio"];
         };
     };
