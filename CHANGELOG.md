@@ -6,6 +6,27 @@ Todos los cambios relevantes de este paquete se anotan aquí. El formato sigue
 
 ## Sin publicar
 
+## 0.13.0 - 2026-12-30
+
+Generada de la versión **1.24.0** del contrato OpenAPI de la API de Enrolamiento (la 0.12.0, de la 1.23.0). Los
+mismos métodos y parámetros que la 0.12.0.
+
+### Agregado
+
+- El código `ALTA_EN_CURSO` de `certificaciones.v1.crear` y `certificaciones.v2.crear` (contrato 1.24.0), con HTTP
+  429: ya hay otro `crear` en curso para el mismo RUT. Llega como `ErrorDeNegocio`. El SDK **lo reintenta solo**,
+  tras los segundos de `Retry-After` (hoy 30), porque ese pedido no se ejecutó.
+
+### Cambiado
+
+- Dos `crear` simultáneos del mismo RUT ya no crean dos certificaciones (contrato 1.24.0): la API los atiende de a
+  uno, y el segundo espera al primero hasta 90 segundos. Esa espera puede pasar de los 60 segundos en que la capa de
+  entrada corta el pedido: entonces llega `ErrorDeTiempoAgotado`, que el SDK **no reintenta** en `crear`. Repita el
+  mismo `crear` pasados 30 segundos: si la certificación ya está en curso en su cuenta, la API la devuelve sin crear
+  otra.
+- `certificaciones.v2.crear` devuelve la certificación en curso de su cuenta, del mismo tipo (DTE o boleta), sin
+  validar el certificado ni los sets del pedido (contrato 1.24.0).
+
 ## 0.12.0 - 2026-12-16
 
 Generada de la versión **1.23.0** del contrato OpenAPI de la API de Enrolamiento (la 0.11.2, de la 1.21.2). Los

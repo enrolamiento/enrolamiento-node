@@ -144,3 +144,14 @@ repite tras esos errores: los lanza. Haga esto:
 
 Un `CAF_REQUEST_IN_PROGRESS` (HTTP 429: hay otra solicitud de folios en curso para el mismo RUT y tipo) sí se
 reintenta solo, tras los segundos de `Retry-After`: ese pedido no se ejecutó.
+
+## Dos `crear` a la vez para la misma empresa
+
+La API atiende de a uno los `crear` del mismo RUT (`certificaciones.v1.crear` y `certificaciones.v2.crear`), aunque
+los pida otro cliente de la API. El segundo espera al primero y responde como si hubiera llegado después.
+
+- Si la espera vence, a los 90 segundos, la API responde `ALTA_EN_CURSO` (HTTP 429). El SDK lo reintenta solo, tras
+  los segundos de `Retry-After`: ese pedido no se ejecutó.
+- La capa de entrada corta antes, a los 60 segundos: llega `ErrorDeTiempoAgotado`, y el SDK no lo reintenta. Repita el
+  mismo `crear` pasados 30 segundos: si la certificación ya está en curso en su cuenta, la API la devuelve sin crear
+  otra.

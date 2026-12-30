@@ -3,7 +3,7 @@
 import type { Operacion } from '../request.js';
 
 /** `info.version` del contrato del que salieron estas operaciones. */
-export const VERSION_DEL_CONTRATO = '1.23.0';
+export const VERSION_DEL_CONTRATO = '1.24.0';
 
 /** Una entrada por operación del contrato, por `operationId`. Los alias (`x-alias-de`) no están. */
 export const OPERACIONES: { readonly [id: string]: Operacion } = {
@@ -585,7 +585,7 @@ export const OPERACIONES: { readonly [id: string]: Operacion } = {
     ambienteObligatorio: false,
     queryFija: {},
     reintentable: {
-      automatico: ['409'],
+      automatico: ['409', '429'],
       manual: ['CERT_ERROR', 'ERROR_GENERAL', 'SEC_USER_NOT_AUTHENTICATED', 'SII_ERROR_CXN'],
       nunca: [
         'CERTIFICACION_EXISTE_EN_OTRO_CLIENTE',
@@ -799,7 +799,7 @@ export const OPERACIONES: { readonly [id: string]: Operacion } = {
     ambienteObligatorio: false,
     queryFija: {},
     reintentable: {
-      automatico: ['409'],
+      automatico: ['409', '429'],
       manual: ['CERT_ERROR', 'ERROR_GENERAL', 'SEC_USER_NOT_AUTHENTICATED', 'SII_ERROR_CXN'],
       nunca: [
         'CERTIFICACION_EXISTE_EN_OTRO_CLIENTE',
